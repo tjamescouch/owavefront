@@ -19,10 +19,17 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 **[Examples](examples/README.md)**: a small gallery, each picture drawn from a SEL solve
 and checked against an independent answer (partial waves, Bessel functions, a free Gaussian).
 
-Drag to orbit, scroll to zoom. The viewer is served on 127.0.0.1 only.
+Drag to orbit, scroll (or pinch) to zoom. **S** opens the settings: which run, live
+solve or film, how many points, brightness. They are kept in the browser, and `?run=`
+in the address wins. Esc or S closes them; nothing else is ever on the screen.
 
-**In the browser.** [sel2metal](https://github.com/tjamescouch/sel2metal) compiles
-`sel/schrodinger.sel`, the same file the tests check, to WebGPU:
+`run.py` serves the film from your own machine on 127.0.0.1 only. The public site is
+built and published by GitHub Actions (below), not from this machine.
+
+**In the browser.** The WebGPU path is [sel2metal](https://github.com/tjamescouch/sel2metal)'s
+WGSL backend (`sel2metal emit --target wgsl --plan`, and its WebAssembly module for the
+REPL); this repository does not have its own WebGPU compiler and should not grow one.
+sel2metal compiles `sel/schrodinger.sel`, the same file the tests check, to WebGPU:
 
 ```sh
 SEL2METAL=/path/to/sel2metal .venv/bin/python live.py    # writes viewer/live/
@@ -49,6 +56,18 @@ It needs a sel2metal web module with `emit` (sel2metal PR #87, on top of #86).
 `check.html?run=repl` compiles the REPL's starting program the way the REPL does and
 compares it with SEL's float64 answer, like the other runs.
 
+**The site.** `.github/workflows/pages.yml` builds it on every push to main and
+publishes it to GitHub Pages: it builds sel2metal (pinned commit) natively and as
+WebAssembly, runs `live.py`, `repl.py` and `run.py --solve-only` for both films, then
+`site.py` puts `viewer/` and their output in `_site/`. The SEL solves are slow on a
+hosted runner, so each is cached until `sel/`, `owave.py` or its script changes. Pull
+requests build the site without publishing it. To build the same site here:
+
+```sh
+# after live.py, repl.py and run.py --solve-only (and --flux 0) as above
+.venv/bin/python site.py          # writes _site/
+```
+
 | File | What it is |
 | --- | --- |
 | `sel/schrodinger.sel` | the dynamics: plain time-stepping, no optimisation (`nz = 1` gives 2D) |
@@ -62,6 +81,8 @@ compares it with SEL's float64 answer, like the other runs.
 | `live.py`, `viewer/index.html` | compile the solver for the browser and run it there |
 | `repl.py`, `viewer/repl.html` | an editor that compiles the whole program in the page (`viewer/repl.mjs`) |
 | `viewer/solver.mjs`, `viewer/view.mjs` | the WebGPU stepper and the point-cloud renderer both pages use |
+| `viewer/settings.mjs` | the S-key settings popup on the live and film pages |
+| `site.py`, `.github/workflows/pages.yml` | put the Pages site together, and build and publish it |
 
 **Probability.** The edges absorb, so what is left in the box falls as the packet
 leaves. The quantity held at 1, at every step, is inside + absorbed.

@@ -1,10 +1,12 @@
 // The point cloud: draws whatever run (from solver.mjs) it is shown, and steps it
 // as it draws. index.html shows one run; repl.html shows each program it compiles.
 //
-//   const view = createView(device, canvas, {hold, onStop});
+//   const view = createView(device, canvas, {hold, onStop, points, capacity, brightness});
 //   view.show(run);        // and again with another run, any time
-export function createView(device, canvas, {hold = null, onStop = null} = {}) {
-const N = 400000, STEPS_PER_SECOND = 96, DRIFT = 2e-4;
+//   view.points = n;       // up to capacity; view.brightness = gain (1 = as made)
+export function createView(device, canvas, {hold = null, onStop = null, points: shown = 400000, capacity = shown, brightness = 1} = {}) {
+const N = capacity, STEPS_PER_SECOND = 96, DRIFT = 2e-4;
+let count = Math.min(shown, N), gain = brightness;
 let run = null, nx, ny, nz, Lx, Ly, Lz, dt, sz, solid, place, placeGroup;
 
 // Each point owns fixed random numbers. Every frame they go through the inverse
@@ -55,11 +57,12 @@ struct O { @builtin(position) at: vec4f, @location(0) c: vec2f, @location(1) a: 
 // Light is summed in floating point, then compressed, so dense regions keep their detail.
 const TONE = `
 @group(0) @binding(0) var L: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> gain: vec4f;
 @vertex fn vs(@builtin(vertex_index) k: u32) -> @builtin(position) vec4f {
   return vec4f(vec2f(f32(k & 1u), f32(k >> 1u)) * 4. - 1., 0., 1.);
 }
 @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  let b = log(1. + 1.2 * textureLoad(L, vec2i(at.xy), 0).r) / log(1. + 1.2 * 14.);
+  let b = log(1. + 1.2 * gain.x * textureLoad(L, vec2i(at.xy), 0).r) / log(1. + 1.2 * 14.);
   return vec4f(min(vec3f(1.), b * mix(vec3f(.35, .62, 1.), vec3f(1.05), smoothstep(.35, 1., b))), 1.);
 }`;
 const B = GPUBufferUsage, group = (pipeline, ...r) => device.createBindGroup({layout: pipeline.getBindGroupLayout(0),
@@ -76,6 +79,7 @@ device.queue.writeBuffer(random, 0, r);
 const points = device.createBuffer({size: 16 * N, usage: B.STORAGE});
 const pu = device.createBuffer({size: 16, usage: B.UNIFORM | B.COPY_DST});
 const vu = device.createBuffer({size: 80, usage: B.UNIFORM | B.COPY_DST});
+const tu = device.createBuffer({size: 16, usage: B.UNIFORM | B.COPY_DST});
 const add = {srcFactor: 'one', dstFactor: 'one'}, dm = shader(DRAW), tm = shader(TONE);
 const draw = device.createRenderPipeline({layout: 'auto', vertex: {module: dm}, primitive: {topology: 'triangle-strip'},
   fragment: {module: dm, targets: [{format: 'rgba16float', blend: {color: add, alpha: add}}]}});
@@ -135,20 +139,21 @@ function frame(now) {
   if (!light || canvas.width !== w || canvas.height !== h) {
     canvas.width = w; canvas.height = h; light?.destroy();
     light = device.createTexture({size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING});
-    toneGroup = group(tone, light.createView());
+    toneGroup = group(tone, light.createView(), tu);
   }
   const width = sz * Math.sqrt(1 + (run.step * dt / (2 * sz * sz)) ** 2);
   device.queue.writeBuffer(pu, 0, new Float32Array([Lx / (nx + 1), Ly / (ny + 1), Lz / (nz + 1), width]));
   camera(w, h);
+  device.queue.writeBuffer(tu, 0, new Float32Array([gain, 0, 0, 0]));
   const enc = device.createCommandEncoder();
   run.encode(enc, 'xsum', 'ysum', ...(solid ? ['zsum'] : []));
   let pass = enc.beginComputePass();
-  pass.setPipeline(place); pass.setBindGroup(0, placeGroup); pass.dispatchWorkgroups(Math.ceil(N / 256)); pass.end();
+  pass.setPipeline(place); pass.setBindGroup(0, placeGroup); pass.dispatchWorkgroups(Math.ceil(count / 256)); pass.end();
   const target = view => ({colorAttachments: [{view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1]}]});
   pass = enc.beginRenderPass(target(light.createView()));
   pass.setPipeline(draw); pass.setBindGroup(0, drawGroup);
   const left = run.step === 0 ? 1 : run.inside;          // fewer points as the wave leaves
-  pass.draw(4, Math.round(N * Math.max(0, Math.min(1, left)))); pass.end();
+  pass.draw(4, Math.round(count * Math.max(0, Math.min(1, left)))); pass.end();
   pass = enc.beginRenderPass(target(ctx.getCurrentTexture().createView()));
   pass.setPipeline(tone); pass.setBindGroup(0, toneGroup); pass.draw(3); pass.end();
   device.queue.submit([enc.finish()]);
@@ -163,5 +168,7 @@ function show(next) {
   placeGroup = group(place, pu, run.kernels.xsum.out, run.kernels.ysum.out, random, points, ...(solid ? [run.kernels.zsum.out] : []));
   owed = 0; last = null; waiting = 0; stopped = false;
 }
-return {show, get run() { return run; }, get stopped() { return stopped; }};
+return {show, get run() { return run; }, get stopped() { return stopped; },
+  get points() { return count; }, set points(n) { count = Math.max(1, Math.min(N, Math.round(n))); },
+  get brightness() { return gain; }, set brightness(g) { gain = g; }, get zoom() { return zoom; }};
 }

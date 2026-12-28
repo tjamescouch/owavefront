@@ -1,0 +1,92 @@
+// The settings popup: S opens and closes it, Esc closes it. Hidden otherwise, so the
+// screen stays black with only the point cloud. The choices are kept in this
+// browser (localStorage); ?run= in the address wins over the kept run.
+//
+//   const s = settings(page, {onChange, films, titles});   // page: 'live' or 'film'; films: the runs that
+//   can be shown here; titles: what each run is on this page
+//   s.run, s.points, s.brightness, s.mode
+//
+// Changing the run or live/film loads the page again; points and brightness are
+// handed to onChange and take effect at once.
+
+const KEY = 'owavefront-settings';
+export const RUNS = {                                  // ?run= -> what it is
+  'flux-0.5': 'half a flux quantum, 2D solve spread along the tube',
+  'flux-0': 'no flux, 2D solve spread along the tube',
+  'full-3d': 'half a flux quantum, all three dimensions solved',
+};
+export const POINTS = [100000, 200000, 400000, 800000];
+export const MAX_POINTS = Math.max(...POINTS);
+const DEFAULTS = {run: 'flux-0.5', points: 400000, brightness: 1, mode: 'live'};
+
+function load() {
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { kept = {}; }
+  const s = {...DEFAULTS, ...kept};
+  if (!(s.run in RUNS)) s.run = DEFAULTS.run;
+  if (!POINTS.includes(s.points)) s.points = DEFAULTS.points;
+  if (!(s.brightness >= .25 && s.brightness <= 4)) s.brightness = DEFAULTS.brightness;
+  if (s.mode !== 'live' && s.mode !== 'film') s.mode = DEFAULTS.mode;
+  const asked = new URLSearchParams(location.search).get('run');
+  if (asked !== null) s.run = asked.replace(/[^\w.-]/g, '');      // the address wins
+  return s;
+}
+
+// The address of the page that shows these settings.
+export function address(s) {
+  const q = new URLSearchParams(location.search);
+  q.set('run', s.run);
+  q.delete('film');
+  return (s.mode === 'film' ? 'film.html' : 'index.html') + '?' + q;
+}
+
+export function settings(page, {onChange = () => {}, films = null, titles = RUNS} = {}) {
+  const s = load();
+  const save = () => {
+    const {run, points, brightness, mode} = s;
+    localStorage.setItem(KEY, JSON.stringify({run, points, brightness, mode}));
+  };
+
+  const box = document.createElement('div');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'Settings');
+  box.hidden = true;
+  box.style.cssText = 'position:fixed;top:16px;left:16px;padding:12px 14px;background:#000;color:#9ab;' +
+    'border:1px solid #234;font:12px ui-monospace,Menlo,monospace;line-height:1.9;z-index:1';
+  const runs = Object.entries(titles).map(([k, why]) => `<option value="${k}" title="${why}">${k}</option>`).join('');
+  box.innerHTML = `<style>
+    [aria-label=Settings] select,[aria-label=Settings] input{font:inherit;background:#000;color:#cde;border:1px solid #234}
+    [aria-label=Settings] label{display:grid;grid-template-columns:7em auto;align-items:center;gap:8px}
+    [aria-label=Settings] small{color:#567}</style>
+    <label>run <select name="run">${runs}</select></label>
+    <label>solve <select name="mode"><option value="live">live, on this GPU</option><option value="film">film, solved by SEL</option></select></label>
+    <label>points <select name="points">${POINTS.map(n => `<option value="${n}">${n / 1000}k</option>`).join('')}</select></label>
+    <label>brightness <input name="brightness" type="range" min="-2" max="2" step=".25"></label>
+    <small>S or Esc to close</small>`;
+  document.body.append(box);
+  const field = n => box.querySelector(`[name=${n}]`);
+  if (films) for (const o of field('run').options) o.disabled = !films.includes(o.value);
+  field('run').value = s.run;
+  field('mode').value = page;                         // the select shows what this page is
+  field('points').value = s.points;
+  field('brightness').value = Math.log2(s.brightness);
+
+  field('run').onchange = () => { s.run = field('run').value; save(); location.replace(address({...s, mode: page})); };
+  field('mode').onchange = () => { s.mode = field('mode').value; save(); location.replace(address(s)); };
+  field('points').onchange = () => { s.points = +field('points').value; save(); onChange(s); };
+  field('brightness').oninput = () => { s.brightness = 2 ** +field('brightness').value; save(); onChange(s); };
+
+  // a text field keeps its S (the REPL's editor, say); a select or a slider does not type
+  const typing = t => t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'TEXTAREA' ||
+    (t.tagName === 'INPUT' && !/^(range|checkbox|radio|button)$/.test(t.type)));
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !box.hidden) { box.hidden = true; e.preventDefault(); return; }
+    if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target)) {
+      box.hidden = !box.hidden; e.preventDefault();
+    }
+  });
+  // The live page sends a kept 'film' choice to the film. The film page does not
+  // send anyone back: it is also where a browser without WebGPU ends up.
+  if (page === 'live' && s.mode === 'film') location.replace(address(s));
+  return s;
+}

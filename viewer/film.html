@@ -13,8 +13,21 @@ canvas:active{cursor:grabbing}
 // Each point owns fixed random numbers (u, v, w). Every frame they are pushed through
 // the inverse distribution of |psi|^2 -- x, then y given x, then z given x and y -- so
 // the cloud is an exact sample of the density at all times, and moves without flicker.
-const N = 400000, FPS = 24;
-const film = 'film/' + (new URLSearchParams(location.search).get('film') || 'flux-0.5').replace(/[^\w.-]/g, '');
+// S opens the settings (settings.mjs); nothing else is on the screen.
+import {settings, MAX_POINTS} from './settings.mjs';
+const N = MAX_POINTS, FPS = 24;
+// The films are SEL's full 3D solves (run.py): flux-0.5 and flux-0. ?film= still works.
+const FILMS = {'flux-0.5': 'flux-0.5', 'flux-0': 'flux-0', 'full-3d': 'flux-0.5'};
+const TITLES = {'flux-0.5': 'the film: SEL\'s full 3D solve at half a flux quantum',
+  'flux-0': 'the film: SEL\'s full 3D solve with no flux', 'full-3d': 'the same film as flux-0.5: it is a full 3D solve'};
+// site.py lists the films it published; a local run.py has whatever it has solved
+const have = await fetch('film/films.json').then(r => r.ok ? r.json() : null).catch(() => null);
+let points = 0, gain = 1;
+const s = settings('film', {titles: TITLES, films: have && Object.keys(FILMS).filter(r => have.includes(FILMS[r])),
+  onChange: s => { points = s.points; gain = s.brightness; }});
+points = s.points; gain = s.brightness;
+const asked = new URLSearchParams(location.search).get('film');
+const film = 'film/' + (asked || FILMS[s.run] || s.run).replace(/[^\w.-]/g, '');
 const canvas = document.querySelector('canvas');
 const gl = canvas.getContext('webgl2', {antialias: false, alpha: false});
 if (!gl) throw new Error('this viewer needs WebGL 2');
@@ -56,8 +69,8 @@ void main(){ float r = length(gl_PointCoord - .5) * 2.; c = vec4(a * smoothstep(
 const TV = `#version 300 es
 void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
 const TF = `#version 300 es
-precision highp float; uniform sampler2D L; out vec4 c;
-void main(){ float l = texelFetch(L, ivec2(gl_FragCoord.xy), 0).r;
+precision highp float; uniform sampler2D L; uniform float gain; out vec4 c;
+void main(){ float l = gain * texelFetch(L, ivec2(gl_FragCoord.xy), 0).r;
   float b = log(1. + 1.2 * l) / log(1. + 1.2 * 14.);
   c = vec4(min(vec3(1.), b * mix(vec3(.35, .62, 1.), vec3(1.05), smoothstep(.35, 1., b))), 1.); }`;
 const build = (vs, fs) => {
@@ -84,6 +97,7 @@ function resize(w, h) {
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lightTex, 0);
 }
 gl.useProgram(tone); gl.uniform1i(gl.getUniformLocation(tone, 'L'), 3);
+const gainAt = gl.getUniformLocation(tone, 'gain');
 gl.useProgram(prog);
 const loc = n => gl.getUniformLocation(prog, n);
 
@@ -183,10 +197,12 @@ function draw(now) {
   gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, light); gl.enable(gl.BLEND);
   gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT); camera();
   const left = meta.left[i] + (t - i) * (meta.left[j] - meta.left[i]);
-  gl.drawArrays(gl.POINTS, 0, Math.round(N * Math.min(1, left)));   // fewer points as the wave leaves
+  gl.drawArrays(gl.POINTS, 0, Math.round(points * Math.min(1, left)));   // fewer points as the wave leaves
   gl.useProgram(tone); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND);
+  gl.uniform1f(gainAt, gain);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 requestAnimationFrame(draw);
+window.owavefrontView = {get zoom() { return zoom; }};   // for checking
 </script>
 </html>
