@@ -2,3 +2,4 @@ selection-calculus>=1.5
 numpy
 scipy
 pytest
+matplotlib

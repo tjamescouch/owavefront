@@ -1,4 +1,6 @@
-"""An independent answer for the 2D problem: no SEL, no Cartesian grid, no time steps.
+"""Independent answers, no SEL: used by the tests and by the examples.
+
+partial_waves: the 2D problem with no Cartesian grid and no time steps.
 
 In polar coordinates the flux only shifts the angular momentum, m -> m - alpha
 (Aharonov & Bohm 1959). Each partial wave is a radial problem, diagonalised and
@@ -6,6 +8,8 @@ evolved exactly in time. The gauge matches schrodinger.sel: the cut is on
 theta = 0, where psi jumps by exp(2 pi i alpha).
 """
 import numpy as np
+from scipy.optimize import brentq
+from scipy.special import jv, yv
 
 
 def partial_waves(p, t, points, mmax=100, R=19.0, n=480, nth=512):
@@ -31,3 +35,12 @@ def partial_waves(p, t, points, mmax=100, R=19.0, n=480, nth=512):
         u = W @ (np.exp(-1j * E * t) * (W.T @ u0))
         out += (P @ (B.T @ u)) / np.sqrt(pr) * np.exp(1j * nu * pth)
     return out
+
+
+def ring_energy(nu, ra, rb):
+    """Lowest energy k^2/2 on the ring ra < r < rb with psi = 0 on both walls, for the
+    angular order nu = |m - alpha|: the first root of J_nu(k ra) Y_nu(k rb) - J_nu(k rb) Y_nu(k ra)."""
+    f = lambda k: jv(nu, k * ra) * yv(nu, k * rb) - jv(nu, k * rb) * yv(nu, k * ra)
+    ks = np.linspace(0.5, 3.0, 200)
+    i = np.flatnonzero(np.diff(np.sign([f(k) for k in ks])))[0]
+    return brentq(f, ks[i], ks[i + 1], xtol=1e-14)**2 / 2
