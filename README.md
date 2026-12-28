@@ -16,6 +16,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/pytest -s                # the checks
 ```
 
+**[Examples](examples/README.md)**: a small gallery, each picture drawn from a SEL solve
+and checked against an independent answer (partial waves, Bessel functions, a free Gaussian).
+
 Drag to orbit, scroll to zoom. The viewer is served on 127.0.0.1 only.
 
 **In the browser.** [sel2metal](https://github.com/tjamescouch/sel2metal) compiles
@@ -53,7 +56,8 @@ compares it with SEL's float64 answer, like the other runs.
 | `sel/live.sel` | what the web page asks for each step |
 | `sel/ground.sel` | the ground state on a ring around the tube, as a variational problem |
 | `owave.py` | runs the solver, and stops it at the first step where probability drifts |
-| `reference.py` | an independent partial-wave solution, used only by the tests |
+| `reference.py` | independent answers (partial waves, the ring's Bessel energies), used by the tests and examples |
+| `examples/` | the gallery: `examples/files/make_images.py` regenerates and checks every picture |
 | `run.py`, `viewer/film.html` | export the film and show it |
 | `live.py`, `viewer/index.html` | compile the solver for the browser and run it there |
 | `repl.py`, `viewer/repl.html` | an editor that compiles the whole program in the page (`viewer/repl.mjs`) |
