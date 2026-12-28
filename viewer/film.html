@@ -8,7 +8,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden}
 canvas{display:block;width:100vw;height:100vh;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 </style>
-<canvas aria-label="Probability density of an electron passing a flux tube; drag to orbit"></canvas>
+<canvas aria-label="Probability density of an electron passing a flux tube; drag to orbit, scroll to zoom"></canvas>
 <script type="module">
 // Each point owns fixed random numbers (u, v, w). Every frame they are pushed through
 // the inverse distribution of |psi|^2 -- x, then y given x, then z given x and y -- so
@@ -142,7 +142,7 @@ function scale(i) {
 
 // Looking along the tube, turned about the vertical: the dark and bright sheets
 // behind the tube lie along x and z, so this turn keeps them edge-on.
-let yaw = .5, pitch = .1, held = null;
+let yaw = .5, pitch = .1, zoom = 1, held = null;
 canvas.onpointerdown = e => { held = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
 canvas.onpointerup = canvas.onpointercancel = () => held = null;
 canvas.onpointermove = e => {
@@ -150,8 +150,14 @@ canvas.onpointermove = e => {
   yaw += (e.clientX - held[0]) * .006; pitch += (e.clientY - held[1]) * .006;
   pitch = Math.max(-1.57, Math.min(1.57, pitch)); held = [e.clientX, e.clientY];
 };
+// Scroll or pinch to move closer or further; a wheel's lines and pages count as pixels.
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const px = e.deltaY * [1, 16, innerHeight][e.deltaMode] * (e.ctrlKey ? 5 : 1);
+  zoom = Math.max(.25, Math.min(2.5, zoom * Math.exp(Math.max(-200, Math.min(200, px)) * .0015)));
+}, {passive: false});
 function camera() {
-  const asp = canvas.width / canvas.height, f = 2.4, D = 32 * Math.max(1, 1.5 / asp), n = 1, far = 200;
+  const asp = canvas.width / canvas.height, f = 2.4, D = 32 * zoom * Math.max(1, 1.5 / asp), n = 1, far = 200;
   const c = Math.cos(yaw), s = Math.sin(yaw), C = Math.cos(pitch), S = Math.sin(pitch);
   // turn about the vertical, tip, step away; column-major projection * view
   const R = [[c, 0, s], [S * s, C, -S * c], [-C * s, S, C * c]];
