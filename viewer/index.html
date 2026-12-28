@@ -51,15 +51,39 @@ void main(){
 }`;
 const FS = `#version 300 es
 precision mediump float; in float a; out vec4 c;
-void main(){ float r = length(gl_PointCoord - .5) * 2.; c = vec4(vec3(.50, .72, 1.) * a * .30 * smoothstep(1., .3, r), 1.); }`;
-const prog = gl.createProgram();
-for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
-  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-  gl.attachShader(prog, s);
+void main(){ float r = length(gl_PointCoord - .5) * 2.; c = vec4(a * smoothstep(1., .3, r)); }`;
+// Light is summed in floating point, then compressed, so dense regions keep their detail.
+const TV = `#version 300 es
+void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
+const TF = `#version 300 es
+precision highp float; uniform sampler2D L; out vec4 c;
+void main(){ float l = texelFetch(L, ivec2(gl_FragCoord.xy), 0).r;
+  float b = log(1. + 1.2 * l) / log(1. + 1.2 * 14.);
+  c = vec4(min(vec3(1.), b * mix(vec3(.35, .62, 1.), vec3(1.05), smoothstep(.35, 1., b))), 1.); }`;
+const build = (vs, fs) => {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+};
+if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('this viewer needs float render targets');
+gl.getExtension('EXT_float_blend');
+const prog = build(VS, FS), tone = build(TV, TF), light = gl.createFramebuffer();
+let lightTex = null;
+function resize(w, h) {
+  canvas.width = w; canvas.height = h;
+  gl.deleteTexture(lightTex); lightTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, lightTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, light);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lightTex, 0);
 }
-gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(tone); gl.uniform1i(gl.getUniformLocation(tone, 'L'), 3);
 gl.useProgram(prog);
 const loc = n => gl.getUniformLocation(prog, n);
 
@@ -78,7 +102,7 @@ const texture = (unit, target, name) => {
 texture(0, gl.TEXTURE_2D, 'X'); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, nx, 1);
 texture(1, gl.TEXTURE_2D, 'Y'); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, ny, nx);
 texture(2, gl.TEXTURE_3D, 'Z'); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R32F, nz, ny, nx);
-gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 1);
+gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 1);
 gl.uniform3fv(loc('cell'), meta.cell);
 
 const frames = [];
@@ -116,7 +140,9 @@ function scale(i) {
   return scales[i];
 }
 
-let yaw = -.35, pitch = .62, held = null;  // the tube (z) points towards the viewer, tipped back
+// Looking along the tube, turned about the vertical: the dark and bright sheets
+// behind the tube lie along x and z, so this turn keeps them edge-on.
+let yaw = .5, pitch = .1, held = null;
 canvas.onpointerdown = e => { held = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
 canvas.onpointerup = canvas.onpointercancel = () => held = null;
 canvas.onpointermove = e => {
@@ -127,8 +153,8 @@ canvas.onpointermove = e => {
 function camera() {
   const asp = canvas.width / canvas.height, f = 2.4, D = 32 * Math.max(1, 1.5 / asp), n = 1, far = 200;
   const c = Math.cos(yaw), s = Math.sin(yaw), C = Math.cos(pitch), S = Math.sin(pitch);
-  // rotate about the tube, tip back, step away; column-major projection * view
-  const R = [[c, -s, 0], [C * s, C * c, S], [-S * s, -S * c, C]];
+  // turn about the vertical, tip, step away; column-major projection * view
+  const R = [[c, 0, s], [S * s, C, -S * c], [-C * s, S, C * c]];
   const A = (far + n) / (n - far), B = 2 * far * n / (n - far), M = [];
   for (let k = 0; k < 3; k++) M.push(f / asp * R[0][k], f * R[1][k], A * R[2][k], -R[2][k]);
   M.push(0, 0, -A * D + B, D);
@@ -142,15 +168,18 @@ function draw(now) {
   requestAnimationFrame(draw);
   const dt = last === null ? 0 : Math.min(.1, (now - last) / 1000); last = now;
   const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  if (canvas.width !== w || canvas.height !== h) resize(w, h);
   let next = seek !== null ? Math.min(+seek, meta.frames - 1) : t + dt * FPS;
   if (next > meta.frames - 1) next = 0;
   const i = Math.floor(next), j = Math.min(i + 1, meta.frames - 1);
   if (!frames[i] || !frames[j]) return;    // still loading: wait here
   t = next; upload(t);
+  gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, light); gl.enable(gl.BLEND);
   gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT); camera();
   const left = meta.left[i] + (t - i) * (meta.left[j] - meta.left[i]);
   gl.drawArrays(gl.POINTS, 0, Math.round(N * Math.min(1, left)));   // fewer points as the wave leaves
+  gl.useProgram(tone); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 requestAnimationFrame(draw);
 </script>
