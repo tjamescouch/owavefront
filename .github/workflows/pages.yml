@@ -21,9 +21,12 @@ on:
 permissions:
   contents: read
 
+# On pull requests a new push cancels the older build. On main it does not: the film
+# solves take 30-40 minutes and are cached only when they finish, so cancelling them
+# for a README or LICENSE commit threw that work away. Main runs queue instead.
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # sel2metal main with `emit --target wgsl --plan` (#86) and in-page emit (#87)
