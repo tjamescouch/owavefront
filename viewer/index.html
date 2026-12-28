@@ -12,16 +12,23 @@ canvas:active{cursor:grabbing}
 <script type="module">
 // The Schrodinger equation, solved here as it is drawn: ?run=flux-0.5 (default),
 // flux-0 or full-3d. Without WebGPU the precomputed film plays instead.
+// S opens the settings (settings.mjs); nothing else is on the screen.
 import {openDevice, openRun} from './solver.mjs';
 import {createView} from './view.mjs';
+import {settings, MAX_POINTS} from './settings.mjs';
 const query = new URLSearchParams(location.search);
 const canvas = document.querySelector('canvas');
+let view = null;
+const s = settings('live', {onChange: s => { if (view) { view.points = s.points; view.brightness = s.brightness; } }});
+if (s.mode === 'film') await new Promise(() => {});        // on its way to the film
 const device = await openDevice().catch(() => null);
-if (!device) { location.replace('film.html'); await new Promise(() => {}); }
+if (!device) { location.replace('film.html?run=' + s.run); await new Promise(() => {}); }
 device.onuncapturederror = e => console.error(e.error.message);
-const run = await openRun(device, 'live/' + (query.get('run') || 'flux-0.5').replace(/[^\w.-]/g, ''));
-const view = createView(device, canvas, {hold: query.get('step')});   // ?step=n stops there, for checking
+const run = await openRun(device, 'live/' + s.run);
+view = createView(device, canvas, {hold: query.get('step'),   // ?step=n stops there, for checking
+  points: s.points, capacity: MAX_POINTS, brightness: s.brightness});
 view.show(run);
 window.owavefront = run;                                 // for the console
+window.owavefrontView = view;
 </script>
 </html>

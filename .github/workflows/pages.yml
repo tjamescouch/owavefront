@@ -1,0 +1,174 @@
+name: pages
+
+# Builds the GitHub Pages site from this commit and, on main, publishes it:
+#   live/   live.py: the solver compiled to WGSL by sel2metal (native, Linux)
+#   repl/   repl.py: sel2metal's WebAssembly module and the REPL's program
+#   film/   run.py --solve-only: SEL's full 3D solves, flux 0.5 and flux 0
+# then site.py puts them together with the viewer pages. Pull requests build the
+# site (and keep it as an artifact) but do not publish it.
+#
+# Publishing needs Settings -> Pages -> Source: "GitHub Actions".
+#
+# The SEL solves are slow on a hosted runner, so each piece is cached under a key
+# made from the files it depends on (and the sel2metal commit). A change to sel/,
+# owave.py or the script that writes a piece solves that piece again.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # sel2metal main with `emit --target wgsl --plan` (#86) and in-page emit (#87)
+  SEL2METAL_REF: 7c6a86e2f3741036283eb81605dfa481a87a5201
+  EMSDK_VERSION: 7.0.5
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: viewer/live
+          key: live-${{ env.SEL2METAL_REF }}-${{ hashFiles('sel/**', 'owave.py', 'live.py', 'requirements.txt') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: BLAS, LAPACK and zlib, for sel2metal on Linux
+        run: sudo apt-get update && sudo apt-get install -y libopenblas-dev liblapack-dev zlib1g-dev
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: sel2metal, pinned
+        run: |
+          git clone https://github.com/tjamescouch/sel2metal.git "$RUNNER_TEMP/sel2metal"
+          git -C "$RUNNER_TEMP/sel2metal" checkout "$SEL2METAL_REF"
+          make -C "$RUNNER_TEMP/sel2metal" -j4 build-portable/sel2metal
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: live.py
+        run: |
+          pip install -r requirements.txt
+          SEL2METAL="$RUNNER_TEMP/sel2metal/build-portable/sel2metal" python live.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live
+          path: viewer/live
+          retention-days: 7
+
+  repl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: viewer/repl
+          key: repl-${{ env.SEL2METAL_REF }}-${{ env.EMSDK_VERSION }}-${{ hashFiles('sel/**', 'owave.py', 'repl.py', 'requirements.txt') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Eigen's headers
+        run: sudo apt-get update && sudo apt-get install -y libeigen3-dev
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Emscripten, pinned
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: sel2metal's WebAssembly module, pinned
+        run: |
+          git clone https://github.com/tjamescouch/sel2metal.git "$RUNNER_TEMP/sel2metal"
+          git -C "$RUNNER_TEMP/sel2metal" checkout "$SEL2METAL_REF"
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          make -C "$RUNNER_TEMP/sel2metal" WASM=1 -j4 web
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: repl.py
+        run: |
+          pip install -r requirements.txt
+          SEL2METAL_WEB="$RUNNER_TEMP/sel2metal/web" python repl.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repl
+          path: viewer/repl
+          retention-days: 7
+
+  film:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      matrix:
+        flux: ["0.5", "0"]
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: viewer/film/flux-${{ matrix.flux }}
+          key: film-${{ matrix.flux }}-${{ hashFiles('sel/**', 'owave.py', 'run.py', 'requirements.txt') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: run.py --solve-only
+        run: |
+          pip install -r requirements.txt
+          python run.py --solve-only --flux "${{ matrix.flux }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-${{ matrix.flux }}
+          path: viewer/film/flux-${{ matrix.flux }}
+          retention-days: 7
+
+  site:
+    runs-on: ubuntu-24.04
+    needs: [live, repl, film]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: live, path: viewer/live}
+      - uses: actions/download-artifact@v4
+        with: {name: repl, path: viewer/repl}
+      - uses: actions/download-artifact@v4
+        with: {name: film-0.5, path: viewer/film/flux-0.5}
+      - uses: actions/download-artifact@v4
+        with: {name: film-0, path: viewer/film/flux-0}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: site.py
+        run: |
+          pip install -r requirements.txt
+          python site.py --out _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: site
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
