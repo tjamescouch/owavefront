@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8"><title>owavefront: check</title>
+<body style="background:#000;color:#cde;font:14px monospace"><pre id="o">running...
+</pre>
+<script type="module">
+// The browser's answer against SEL's float64 one, at the same step.
+import {openDevice, openRun} from './solver.mjs';
+const say = s => { document.querySelector('#o').textContent += s + '\n'; console.log('CHECK ' + s); };
+const device = await openDevice();
+if (!device) say('no WebGPU here');
+else {
+  device.onuncapturederror = e => say('GPU error: ' + e.error.message);
+  for (const name of (new URLSearchParams(location.search).get('run') || 'flux-0.5,flux-0,full-3d').split(',')) {
+    const run = await openRun(device, 'live/' + name), {step} = run.meta.check;
+    const t0 = performance.now();
+    while (run.step < step) await run.advance(Math.min(20, step - run.step));
+    const ms = (performance.now() - t0) / step;
+    const got = await run.read(run.input.q), want = new Float32Array(await (await fetch(`live/${name}/check.bin`)).arrayBuffer());
+    let d = 0, w = 0;
+    for (let i = 0; i < want.length; i++) { d += (got[i] - want[i]) ** 2; w += want[i] ** 2; }
+    const err = Math.sqrt(d / w);
+    while (run.step < run.meta.steps) await run.advance(20);
+    say(`${name}: step ${step}, against SEL ${err.toExponential(2)}; ledger off by at most ${run.worst.toExponential(2)} in ${run.step} steps; ${ms.toFixed(2)} ms a step: ${err < 1e-3 && run.worst < 1e-3 ? 'PASS' : 'FAIL'}`);
+  }
+}
+say('done');
+</script>

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>owavefront</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+</style>
+<canvas aria-label="Probability density of an electron passing a flux tube; drag to orbit"></canvas>
+<script type="module">
+// Each point owns fixed random numbers (u, v, w). Every frame they are pushed through
+// the inverse distribution of |psi|^2 -- x, then y given x, then z given x and y -- so
+// the cloud is an exact sample of the density at all times, and moves without flicker.
+const N = 400000, FPS = 24;
+const film = 'film/' + (new URLSearchParams(location.search).get('film') || 'flux-0.5').replace(/[^\w.-]/g, '');
+const canvas = document.querySelector('canvas');
+const gl = canvas.getContext('webgl2', {antialias: false, alpha: false});
+if (!gl) throw new Error('this viewer needs WebGL 2');
+const meta = await (await fetch(film + '/meta.json')).json();
+const [nx, ny, nz] = meta.shape, total = nx * ny * nz;
+
+const VS = `#version 300 es
+precision highp float; precision highp sampler2D; precision highp sampler3D;
+uniform sampler2D X, Y; uniform sampler3D Z;
+uniform mat4 cam; uniform vec3 cell; uniform float px;
+in vec3 u; in vec3 jit; out float a;
+const ivec3 n = ivec3(${nx}, ${ny}, ${nz});
+float cx(int i){ return i < 0 ? 0. : texelFetch(X, ivec2(i, 0), 0).r; }
+float cy(int i, int j){ return j < 0 ? 0. : texelFetch(Y, ivec2(j, i), 0).r; }
+float cz(int i, int j, int k){ return k < 0 ? 0. : texelFetch(Z, ivec3(k, j, i), 0).r; }
+float frac(float t, float a, float b){ return b > a ? clamp((t - a) / (b - a), 0., 1.) : .5; }
+void main(){
+  int lo = 0, hi = n.x - 1;
+  float t = u.x * cx(hi);
+  while (lo < hi) { int m = (lo + hi) / 2; if (cx(m) < t) lo = m + 1; else hi = m; }
+  int i = lo; vec3 p; p.x = float(i) + frac(t, cx(i - 1), cx(i));
+  lo = 0; hi = n.y - 1; t = u.y * cy(i, hi);
+  while (lo < hi) { int m = (lo + hi) / 2; if (cy(i, m) < t) lo = m + 1; else hi = m; }
+  int j = lo; p.y = float(j) + frac(t, cy(i, j - 1), cy(i, j));
+  lo = 0; hi = n.z - 1; t = u.z * cz(i, j, hi);
+  while (lo < hi) { int m = (lo + hi) / 2; if (cz(i, j, m) < t) lo = m + 1; else hi = m; }
+  p.z = float(lo) + frac(t, cz(i, j, lo - 1), cz(i, j, lo));
+  // a cell-wide jitter turns the blocky density into its linear interpolation
+  p = (p + jit - .5 * vec3(n)) * cell;
+  gl_Position = cam * vec4(p, 1.);
+  float s = px / gl_Position.w;
+  gl_PointSize = max(s, 1.5);
+  a = min(1., s * s / 2.25);
+}`;
+const FS = `#version 300 es
+precision mediump float; in float a; out vec4 c;
+void main(){ float r = length(gl_PointCoord - .5) * 2.; c = vec4(a * smoothstep(1., .3, r)); }`;
+// Light is summed in floating point, then compressed, so dense regions keep their detail.
+const TV = `#version 300 es
+void main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
+const TF = `#version 300 es
+precision highp float; uniform sampler2D L; out vec4 c;
+void main(){ float l = texelFetch(L, ivec2(gl_FragCoord.xy), 0).r;
+  float b = log(1. + 1.2 * l) / log(1. + 1.2 * 14.);
+  c = vec4(min(vec3(1.), b * mix(vec3(.35, .62, 1.), vec3(1.05), smoothstep(.35, 1., b))), 1.); }`;
+const build = (vs, fs) => {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+};
+if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('this viewer needs float render targets');
+gl.getExtension('EXT_float_blend');
+const prog = build(VS, FS), tone = build(TV, TF), light = gl.createFramebuffer();
+let lightTex = null;
+function resize(w, h) {
+  canvas.width = w; canvas.height = h;
+  gl.deleteTexture(lightTex); lightTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, lightTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, light);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lightTex, 0);
+}
+gl.useProgram(tone); gl.uniform1i(gl.getUniformLocation(tone, 'L'), 3);
+gl.useProgram(prog);
+const loc = n => gl.getUniformLocation(prog, n);
+
+for (const [name, off] of [['u', 0], ['jit', -.5]]) {
+  const d = new Float32Array(3 * N).map(() => Math.random() + off), at = gl.getAttribLocation(prog, name);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 0, 0);
+}
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+const texture = (unit, target, name) => {
+  gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, gl.createTexture());
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(target, k, gl.NEAREST);
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(target, k, gl.CLAMP_TO_EDGE);
+  gl.uniform1i(loc(name), unit);
+};
+texture(0, gl.TEXTURE_2D, 'X'); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, nx, 1);
+texture(1, gl.TEXTURE_2D, 'Y'); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, ny, nx);
+texture(2, gl.TEXTURE_3D, 'Z'); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.R32F, nz, ny, nx);
+gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 1);
+gl.uniform3fv(loc('cell'), meta.cell);
+
+const frames = [];
+const load = async i => {
+  const r = await fetch(`${film}/${String(i).padStart(3, '0')}.gz`);
+  if (!r.ok) throw new Error(`frame ${i}: ${r.status}`);
+  frames[i] = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+};
+(async () => { for (let i = 0; i < meta.frames; i += 6)
+  await Promise.all(Array.from({length: Math.min(6, meta.frames - i)}, (_, j) => load(i + j))); })();
+
+const X = new Float32Array(nx), Y = new Float32Array(nx * ny), Z = new Float32Array(total);
+const SQ = Float32Array.from({length: 256}, (_, i) => i * i);
+function upload(f) {                       // the running sums for film time f
+  const i0 = Math.floor(f), m = f - i0, A = frames[i0], B = frames[Math.min(i0 + 1, meta.frames - 1)];
+  // frames are scaled to their own peak: bring both to true density before blending
+  const wa = (1 - m) * scale(i0), wb = m * scale(Math.min(i0 + 1, meta.frames - 1));
+  let q = 0, sx = 0;
+  for (let i = 0; i < nx; i++) {
+    let sy = 0;
+    for (let j = 0; j < ny; j++) {
+      let sz = 0;
+      for (let k = 0; k < nz; k++, q++) Z[q] = sz += wa * SQ[A[q]] + wb * SQ[B[q]];
+      Y[i * ny + j] = sy += sz;
+    }
+    X[i] = sx += sy;
+  }
+  gl.activeTexture(gl.TEXTURE0); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, 1, gl.RED, gl.FLOAT, X);
+  gl.activeTexture(gl.TEXTURE1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ny, nx, gl.RED, gl.FLOAT, Y);
+  gl.activeTexture(gl.TEXTURE2); gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, nz, ny, nx, gl.RED, gl.FLOAT, Z);
+}
+const scales = [];
+function scale(i) {
+  if (scales[i] === undefined) { let s = 0; for (const b of frames[i]) s += b * b; scales[i] = s ? meta.left[i] / s : 0; }
+  return scales[i];
+}
+
+// Looking along the tube, turned about the vertical: the dark and bright sheets
+// behind the tube lie along x and z, so this turn keeps them edge-on.
+let yaw = .5, pitch = .1, held = null;
+canvas.onpointerdown = e => { held = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerup = canvas.onpointercancel = () => held = null;
+canvas.onpointermove = e => {
+  if (!held) return;
+  yaw += (e.clientX - held[0]) * .006; pitch += (e.clientY - held[1]) * .006;
+  pitch = Math.max(-1.57, Math.min(1.57, pitch)); held = [e.clientX, e.clientY];
+};
+function camera() {
+  const asp = canvas.width / canvas.height, f = 2.4, D = 32 * Math.max(1, 1.5 / asp), n = 1, far = 200;
+  const c = Math.cos(yaw), s = Math.sin(yaw), C = Math.cos(pitch), S = Math.sin(pitch);
+  // turn about the vertical, tip, step away; column-major projection * view
+  const R = [[c, 0, s], [S * s, C, -S * c], [-C * s, S, C * c]];
+  const A = (far + n) / (n - far), B = 2 * far * n / (n - far), M = [];
+  for (let k = 0; k < 3; k++) M.push(f / asp * R[0][k], f * R[1][k], A * R[2][k], -R[2][k]);
+  M.push(0, 0, -A * D + B, D);
+  gl.uniform1f(loc('px'), canvas.height * f / 2 * .045);
+  gl.uniformMatrix4fv(loc('cam'), false, M);
+}
+
+let t = 0, last = null;
+const seek = new URLSearchParams(location.search).get('frame');   // hold one frame, for checking
+function draw(now) {
+  requestAnimationFrame(draw);
+  const dt = last === null ? 0 : Math.min(.1, (now - last) / 1000); last = now;
+  const w = Math.round(innerWidth * devicePixelRatio), h = Math.round(innerHeight * devicePixelRatio);
+  if (canvas.width !== w || canvas.height !== h) resize(w, h);
+  let next = seek !== null ? Math.min(+seek, meta.frames - 1) : t + dt * FPS;
+  if (next > meta.frames - 1) next = 0;
+  const i = Math.floor(next), j = Math.min(i + 1, meta.frames - 1);
+  if (!frames[i] || !frames[j]) return;    // still loading: wait here
+  t = next; upload(t);
+  gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, light); gl.enable(gl.BLEND);
+  gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT); camera();
+  const left = meta.left[i] + (t - i) * (meta.left[j] - meta.left[i]);
+  gl.drawArrays(gl.POINTS, 0, Math.round(N * Math.min(1, left)));   // fewer points as the wave leaves
+  gl.useProgram(tone); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+requestAnimationFrame(draw);
+</script>
+</html>

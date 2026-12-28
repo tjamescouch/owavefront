@@ -1,47 +1,11 @@
 -- The time-dependent Schrodinger equation, i psi_t = (-1/2 (grad - i A)^2 + V) psi,
 -- in units hbar = m = 1. No optimisation here: this is plain time-stepping.
 --
--- psi is carried as q = [Re psi, Im psi], each on an nx * ny * nz grid. Set nz = 1
--- for the 2D problem. The data are nx ny nz, Lx Ly Lz (box sides), dt, steps, the
--- flux alpha (in flux quanta), the tube (a, Vt, soft), the absorber (wd in x and y,
--- wz in z, strength eta), and
--- the packet (x0, k0, F, sx, sy, sz).
-
-x[i: 0..nx-1] = Lx ((i + 1) / (nx + 1) - 0.5)
-y[j: 0..ny-1] = Ly ((j + 1) / (ny + 1) - 0.5)
-z[k: 0..nz-1] = Lz ((k + 1) / (nz + 1) - 0.5)
-
--- exp(-i T tau) for T = -1/2 d^2/dx^2 on a line with hard ends, in the sine basis:
--- the cosine and sine parts. Exact in time, spectral in space, unitary.
-en(n, L, m)  = (pi (m + 1) / L)^2 / 2
-sb(n)[i: 0..n-1, m: 0..n-1] = sqrt(2 / (n + 1)) sin(pi (i + 1) (m + 1) / (n + 1))
-kc(n, L, tau)[i: 0..n-1, j: 0..n-1] = +[m: 0..n-1] (sb(n)[i, m] sb(n)[m, j] cos(en(n, L, m) tau))
-ks(n, L, tau)[i: 0..n-1, j: 0..n-1] = +[m: 0..n-1] (sb(n)[i, m] sb(n)[m, j] sin(en(n, L, m) tau))
-
-Cx = kc(nx, Lx, dt / 2)
-Sx = ks(nx, Lx, dt / 2)
-Cy = kc(ny, Ly, dt)
-Sy = ks(ny, Ly, dt)
-Cz = kc(nz, Lz, dt)
-Sz = ks(nz, Lz, dt)
-
--- The flux tube lies along z at x = y = 0. Its vector potential is put on the
--- half-plane x > 0, y = 0: a hop in y across it gains the phase 2 pi alpha, and
--- there is no field anywhere the particle can go. The kinetic step in y is
--- therefore G exp(-i Ty dt) G*, with G = exp(2 pi i alpha) on the quarter
--- x > 0, y > 0 and 1 elsewhere.
-gate[i, j] = (x[i] > 0) * (y[j] > 0) * 1.0
-Gc = cos(2 pi alpha gate)
-Gs = sin(2 pi alpha gate)
-
--- The tube is an impenetrable cylinder, so the field inside is never touched.
-V[i, j]  = Vt / (1 + exp((sqrt(x[i]^2 + y[j]^2) - a) / soft))
-Vc = cos(V dt / 2)
-Vs = sin(V dt / 2)
-
--- Absorbing edges in x and y (and z when nz > 1): |psi| is damped by M each step.
-ramp(s, L, w) = max(0, (abs(s) - (L / 2 - w)) / w)
-M[i, j, k] = exp(-eta dt (ramp(x[i], Lx, wd)^2 + ramp(y[j], Ly, wd)^2 + (nz > 1) * ramp(z[k], Lz, wz)^2))
+-- psi is carried as q = [Re psi, Im psi], each on an nx * ny * nz grid (nz = 1 is
+-- the 2D problem). setup.sel makes the tables this file reads: the kinetic
+-- propagators Cx Sx Cy Sy Cz Sz, the flux tube Gc Gs, the potential Vc Vs, the
+-- absorber M and the cell volume dV. The same file runs in SEL and, compiled to
+-- WebGPU by sel2metal, in the browser.
 
 -- (c - i s) q, for a potential and for a matrix along each axis
 turn(c, s, q)[r, i, j, k] = c[i, j] q[r, i, j, k] + (1 - 2 r) s[i, j] q[1 - r, i, j, k]
@@ -52,16 +16,7 @@ alongz(c, s, q)[r, i, j, k] = (+[l] c[k, l] q[r, i, j, l]) + (1 - 2 r) (+[l] s[k
 kinetic(q) = alongx(Cx, Sx, alongz(Cz, Sz, turn(Gc, -Gs, alongy(Cy, Sy, turn(Gc, Gs, alongx(Cx, Sx, q))))))
 unitary(q) = turn(Vc, Vs, kinetic(turn(Vc, Vs, q)))
 
-dV = Lx Ly Lz / ((nx + 1) (ny + 1) (nz + 1))
 prob(q) = dV (+[r, i, j, k] q[r, i, j, k]^2)
-
--- The packet: a normalised Gaussian moving in +x at speed k0, its wavefronts curved
--- to converge a distance F ahead, so that the two halves cross behind the tube.
-env[i, j, k] = exp(-(x[i] - x0)^2 / (4 sx^2) - y[j]^2 / (4 sy^2) - (nz > 1) * z[k]^2 / (4 sz^2))
-phase[i, j] = k0 x[i] - k0 y[j]^2 / (2 F)
-raw[r: 0..1, i, j, k] = env[i, j, k] ((1 - r) cos(phase[i, j]) + r sin(phase[i, j]))
-psi0 = raw / sqrt(prob(raw))
-
 density(q)[i, j, k] = q[0, i, j, k]^2 + q[1, i, j, k]^2
 damp(q)[r, i, j, k] = M[i, j, k] q[r, i, j, k]
 

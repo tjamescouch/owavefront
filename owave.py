@@ -1,4 +1,4 @@
-"""Drive sel/schrodinger.sel: run it in chunks and stop at once if probability drifts."""
+"""Drive the solver in sel/: run it in chunks and stop at once if probability drifts."""
 import pathlib
 
 import numpy as np
@@ -18,10 +18,16 @@ class Drift(RuntimeError):
     pass
 
 
+def program(params, *extra):
+    """setup.sel and schrodinger.sel (and any extra files) as one SEL program."""
+    files = ["setup.sel", "schrodinger.sel", *extra]
+    return sel.Program("\n".join((HERE / "sel" / f).read_text() for f in files), data=params)
+
+
 def evolve(params, chunks):
     """Yield (step, program, psi, inside, absorbed) at the start and after each
     chunk of params['steps'] steps. The ledger is checked at every single step."""
-    prog = sel.load(str(HERE / "sel" / "schrodinger.sel"), data=params)
+    prog = program(params)
     advance = prog.fn("advance")
     psi, absorbed, n = prog["psi0"], 0.0, params["steps"]
     yield 0, prog, np.asarray(psi), float(prog.eval("prob(psi0)")), 0.0

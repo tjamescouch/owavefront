@@ -72,7 +72,7 @@ if __name__ == "__main__":
     if not a.solve_only:
         srv = Local(
             ("127.0.0.1", a.port), functools.partial(Quiet, directory=str(owave.HERE / "viewer")))
-        url = f"http://127.0.0.1:{a.port}/?film={name}"
+        url = f"http://127.0.0.1:{a.port}/film.html?film={name}"
         print(url, "(ctrl-C to stop)", flush=True)
         if not a.no_open:
             webbrowser.open(url)

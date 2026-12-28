@@ -1,0 +1,18 @@
+-- What the web page runs, compiled to WebGPU by sel2metal together with
+-- schrodinger.sel. The page feeds `next` back as q, once a time step.
+
+next = unitary(damp(q))
+
+-- the ledger: what is in the box, and what is left of it after the edges
+inside = prob(q)
+kept = prob(damp(q))
+
+-- Running sums of the density: over the columns x, over y in each column, and over
+-- z in each (x, y). The point cloud is drawn by inverting them.
+low(n)[l: 0..n-1, j: 0..n-1] = (l <= j) * 1.0
+rho[i, j, k] = q[0, i, j, k]^2 + q[1, i, j, k]^2
+flat2[i, j] = +[k] rho[i, j, k]
+column[i] = +[l] flat2[i, l]
+xsum[i] = +[l] (column[l] low(nx)[l, i])
+ysum[i, j] = +[l] (flat2[i, l] low(ny)[l, j])
+zsum[i, j, k] = +[l] (rho[i, j, l] low(nz)[l, k])
