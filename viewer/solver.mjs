@@ -9,21 +9,35 @@ export async function openDevice() {
 export async function openRun(device, base) {
   const get = async f => { const r = await fetch(`${base}/${f}`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; };
   const meta = await (await get('meta.json')).json();
-  const S = GPUBufferUsage, usage = S.STORAGE | S.COPY_SRC | S.COPY_DST;
+  const bin = await (await get('tables.bin')).arrayBuffer();
+  const tables = {};                                   // the tables SEL made, and the state q
+  for (const [name, [at, n]] of Object.entries(meta.tables)) tables[name] = new Float32Array(bin, at, n);
+  for (const n of ['nx', 'ny', 'nz']) tables[n] = new Float32Array([meta[n]]);
+  const sources = {};
+  await Promise.all(meta.targets.map(async name => {
+    const [code, plan] = await Promise.all([get(name + '.wgsl').then(r => r.text()), get(name + '.json').then(r => r.json())]);
+    sources[name] = {code, plan};
+  }));
+  return buildRun(device, meta, tables, sources);
+}
+
+// The same run from what a page has in hand: meta (nx ny nz Lx Ly Lz dt sz steps),
+// tables {name: Float32Array} holding every input the kernels read and the first
+// state q, and sources {target: {code: WGSL, plan}} as sel2metal emits them.
+export async function buildRun(device, meta, tables, sources) {
+  const S = GPUBufferUsage, usage = S.STORAGE | S.COPY_SRC | S.COPY_DST, made = [];
   const buffer = (numel, values) => {
     const b = device.createBuffer({size: Math.max(4, 4 * numel), usage});
     if (values) device.queue.writeBuffer(b, 0, values);
+    made.push(b);
     return b;
   };
-  const bin = await (await get('tables.bin')).arrayBuffer();
-  const input = {};                                    // the tables SEL made, and the state q
-  for (const [name, [at, n]] of Object.entries(meta.tables)) input[name] = buffer(n, new Float32Array(bin, at, n));
-  for (const n of ['nx', 'ny', 'nz']) input[n] = buffer(1, new Float32Array([meta[n]]));
-  const start = buffer(meta.tables.q[1], new Float32Array(bin, ...meta.tables.q));
+  const input = {};
+  for (const [name, v] of Object.entries(tables)) input[name] = buffer(v.length, v);
+  const start = buffer(tables.q.length, tables.q);
 
   const kernels = {};
-  await Promise.all(meta.targets.map(async name => {
-    const [code, plan] = await Promise.all([get(name + '.wgsl').then(r => r.text()), get(name + '.json').then(r => r.json())]);
+  await Promise.all(Object.entries(sources).map(async ([name, {code, plan}]) => {
     const module = device.createShaderModule({code}), [t] = plan.targets;
     const bufs = t.buffers.map(b => {
       if (b.input && !input[b.input]) throw new Error(`${name} reads ${b.input}, which the page does not have`);
@@ -38,7 +52,7 @@ export async function openRun(device, base) {
     kernels[name] = {steps, out: bufs[t.outputs[0].buffer]};
   }));
 
-  const nq = 4 * meta.tables.q[1];
+  const nq = 4 * tables.q.length;
   const encode = (enc, ...names) => {
     const pass = enc.beginComputePass();
     for (const n of names) for (const s of kernels[n].steps) {
@@ -49,6 +63,7 @@ export async function openRun(device, base) {
 
   const MAX = 64, book = buffer(2 * MAX), idle = [];   // two numbers a step
   const run = {meta, input, kernels, encode, step: 0, inside: 1, absorbed: 0, worst: 0,
+    destroy() { run.era = (run.era ?? 0) + 1; for (const b of [...made, ...idle]) b.destroy(); },
     reset() {
       const enc = device.createCommandEncoder();
       enc.copyBufferToBuffer(start, 0, input.q, 0, nq);

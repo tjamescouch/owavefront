@@ -30,6 +30,22 @@ in 2D and spreads the points along the tube by the exact free Gaussian, which fo
 straight tube is the 3D answer; `full-3d` solves all three dimensions. `check.html`
 compares the browser's wave with SEL's. A browser without WebGPU plays the film.
 
+**The REPL.** `viewer/repl.html` is an editor next to the point cloud. Edit the whole
+program (the numbers, `setup.sel`, `schrodinger.sel`, `live.sel`), press Ctrl+Enter
+(Cmd+Enter), and it is compiled in the tab and played. That uses sel2metal's
+WebAssembly build: everything the step reads that does not depend on the state is
+computed once in float64, and the step itself is compiled to WGSL and runs in float32
+on the GPU. The program is kept in the browser; Reset brings back the film's.
+
+```sh
+# in sel2metal: make WASM=1 web   (needs emscripten and Eigen)
+SEL2METAL_WEB=/path/to/sel2metal/web .venv/bin/python repl.py   # writes viewer/repl/
+```
+
+It needs a sel2metal web module with `emit` (sel2metal PR #87, on top of #86).
+`check.html?run=repl` compiles the REPL's starting program the way the REPL does and
+compares it with SEL's float64 answer, like the other runs.
+
 | File | What it is |
 | --- | --- |
 | `sel/schrodinger.sel` | the dynamics: plain time-stepping, no optimisation (`nz = 1` gives 2D) |
@@ -40,6 +56,8 @@ compares the browser's wave with SEL's. A browser without WebGPU plays the film.
 | `reference.py` | an independent partial-wave solution, used only by the tests |
 | `run.py`, `viewer/film.html` | export the film and show it |
 | `live.py`, `viewer/index.html` | compile the solver for the browser and run it there |
+| `repl.py`, `viewer/repl.html` | an editor that compiles the whole program in the page (`viewer/repl.mjs`) |
+| `viewer/solver.mjs`, `viewer/view.mjs` | the WebGPU stepper and the point-cloud renderer both pages use |
 
 **Probability.** The edges absorb, so what is left in the box falls as the packet
 leaves. The quantity held at 1, at every step, is inside + absorbed.
