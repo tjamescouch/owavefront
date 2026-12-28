@@ -1,0 +1,33 @@
+"""An independent answer for the 2D problem: no SEL, no Cartesian grid, no time steps.
+
+In polar coordinates the flux only shifts the angular momentum, m -> m - alpha
+(Aharonov & Bohm 1959). Each partial wave is a radial problem, diagonalised and
+evolved exactly in time. The gauge matches schrodinger.sel: the cut is on
+theta = 0, where psi jumps by exp(2 pi i alpha).
+"""
+import numpy as np
+
+
+def partial_waves(p, t, points, mmax=100, R=19.0, n=480, nth=512):
+    """psi(points, t) for an (N, 2) array of points."""
+    r = R * np.arange(1, n + 1) / (n + 1)
+    dr = R / (n + 1)
+    k = np.pi * np.arange(1, n + 1) / R
+    B = np.sqrt(2 / (n + 1)) * np.sin(np.outer(r, k))            # sine basis on the grid
+    T = (B * (k**2 / 2)) @ B.T
+    V = p["Vt"] / (1 + np.exp((r - p["a"]) / p["soft"]))
+    th = 2 * np.pi * (np.arange(nth) + 0.5) / nth
+    X, Y = np.outer(r, np.cos(th)), np.outer(r, np.sin(th))
+    psi0 = (np.exp(-(X - p["x0"])**2 / (4 * p["sx"]**2) - Y**2 / (4 * p["sy"]**2)
+                   + 1j * p["k0"] * (X - Y**2 / (2 * p["F"]))) / np.sqrt(2 * np.pi * p["sx"] * p["sy"]))
+    pr = np.hypot(*points.T)
+    pth = np.mod(np.arctan2(points[:, 1], points[:, 0]), 2 * np.pi)
+    P = np.sin(np.outer(pr, k)) * np.sqrt(2 / (n + 1))           # basis at the points
+    out = np.zeros(len(points), complex)
+    for m in range(-mmax, mmax + 1):
+        nu = m - p["alpha"]
+        u0 = np.sqrt(r) * (psi0 @ np.exp(-1j * nu * th)) / nth
+        E, W = np.linalg.eigh(T + np.diag(V + (nu**2 - 0.25) / (2 * r**2)))
+        u = W @ (np.exp(-1j * E * t) * (W.T @ u0))
+        out += (P @ (B.T @ u)) / np.sqrt(pr) * np.exp(1j * nu * pth)
+    return out
