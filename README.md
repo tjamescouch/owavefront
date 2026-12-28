@@ -91,3 +91,7 @@ leaves. The quantity held at 1, at every step, is inside + absorbed.
 at half a quantum the axis is dark; the 2D wave matches the partial-wave solution;
 3D reduces to 2D for a straight tube; ground-state energies match Bessel functions
 of order |m − α|.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
