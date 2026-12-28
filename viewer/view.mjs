@@ -4,9 +4,9 @@
 //   const view = createView(device, canvas, {hold, onStop, points, capacity, brightness});
 //   view.show(run);        // and again with another run, any time
 //   view.points = n;       // up to capacity; view.brightness = gain (1 = as made)
-export function createView(device, canvas, {hold = null, onStop = null, points = 400000, capacity = points, brightness = 1} = {}) {
+export function createView(device, canvas, {hold = null, onStop = null, points: shown = 400000, capacity = shown, brightness = 1} = {}) {
 const N = capacity, STEPS_PER_SECOND = 96, DRIFT = 2e-4;
-let count = Math.min(points, N), gain = brightness;
+let count = Math.min(shown, N), gain = brightness;
 let run = null, nx, ny, nz, Lx, Ly, Lz, dt, sz, solid, place, placeGroup;
 
 // Each point owns fixed random numbers. Every frame they go through the inverse
