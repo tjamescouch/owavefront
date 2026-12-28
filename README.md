@@ -16,7 +16,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/pytest -s                # the checks
 ```
 
-Drag to orbit. The viewer is served on 127.0.0.1 only.
+Drag to orbit, scroll to zoom. The viewer is served on 127.0.0.1 only.
 
 **In the browser.** [sel2metal](https://github.com/tjamescouch/sel2metal) compiles
 `sel/schrodinger.sel`, the same file the tests check, to WebGPU:
