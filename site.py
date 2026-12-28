@@ -6,6 +6,7 @@
 It copies the viewer pages (index.html solves live, film.html plays the film,
 repl.html, check.html) with viewer/live/, viewer/repl/ and every finished film in
 viewer/film/, and lists those films in film/films.json for the settings popup.
+The recorded clip (examples/files/film.mp4) goes in as film.mp4.
 It refuses if a piece the pages load is missing, so a half-built site is never
 published. .github/workflows/pages.yml runs it on every push to main.
 """
@@ -20,12 +21,14 @@ HERE = pathlib.Path(__file__).parent
 VIEWER = HERE / "viewer"
 PAGES = ["index.html", "film.html", "repl.html", "check.html",
          "solver.mjs", "view.mjs", "repl.mjs", "settings.mjs"]
+CLIP = HERE / "examples" / "files" / "film.mp4"     # recorded from film.html, see the README
 REPL = ["sel2metal.mjs", "sel2metal-wasm.mjs", "sel2metal-wasm.wasm", "THIRD-PARTY-NOTICES.md",
         "program.sel", "check.bin", "check.json"]
 
 
 def build(out):
     missing = [f"viewer/{p}" for p in PAGES if not (VIEWER / p).exists()]
+    missing += [] if CLIP.exists() else ["examples/files/film.mp4"]
     missing += [f"viewer/live/{r}/meta.json (live.py)" for r in live.RUNS
                 if not (VIEWER / "live" / r / "meta.json").exists()]
     missing += [f"viewer/repl/{f} (repl.py)" for f in REPL if not (VIEWER / "repl" / f).exists()]
@@ -45,6 +48,7 @@ def build(out):
     for f in films:
         shutil.copytree(VIEWER / "film" / f, out / "film" / f)
     (out / "film" / "films.json").write_text(json.dumps(films))
+    shutil.copy(CLIP, out / "film.mp4")
     (out / ".nojekyll").write_text("")
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"{out}: {size / 1e6:.1f} MB; live runs {', '.join(live.RUNS)}; films {', '.join(films)}")
