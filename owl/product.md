@@ -1,13 +1,13 @@
 # owavefront
 
-a 3d time-dependent schrödinger solver for the aharonov-bohm effect, rendered in the browser as a probability-density point cloud.
+browser-native 3d time-dependent schrödinger wave-propagation solver for the aharonov-bohm effect, rendered as an inverse-cdf probability-density point cloud.
 
 ## components
 
 - [solver](components/solver.md) - 2d and 3d quantum wave propagation, ring ground-state solver, and probability ledger
-- [reference-oracle](components/reference-oracle.md) - independent analytical solutions and verified example gallery
+- [reference-oracle](components/reference-oracle.md) - independent analytical partial-wave and bessel-root solutions plus verified example gallery
 - [browser-compiler](components/browser-compiler.md) - shader precompiler, in-tab program splitter, film exporter, and static site builder
-- [point-cloud-viewer](components/point-cloud-viewer.md) - live gpu stepper, inverse-cdf point-cloud renderer, film player, repl, and parity checker
+- [point-cloud-viewer](components/point-cloud-viewer.md) - live gpu stepper, inverse-cdf point-cloud renderer, volumetric slicer, film player, repl, and parity checker
 
 ## behaviors
 

@@ -1,22 +1,21 @@
 # in-browser-repl-compile
 
-how `repl.html` partitions an edited solver program, evaluates static tables in float64, compiles step kernels to gpu shaders, and swaps the live simulation without interrupting valid playback on errors.
+how `repl.html` partitions an edited `.sel` solver program, evaluates static tables in float64, compiles step kernels to WebGPU shaders, and hot-swaps the live simulation without interrupting active playback on errors.
 
 ## flow
 
-1. On load, `repl.html` requests a gpu compute device, imports the in-tab compiler module, loads the default `repl/program.sel` text, restores any user-edited program persisted in the browser, and triggers an initial compile.
-2. When the user clicks `Run`, clicks `Reset`, or presses `Ctrl+Enter` / `Cmd+Enter`, the page disables `Run`, persists the editor buffer in the browser, and passes the source string to `compileProgram`.
-3. `compileProgram` parses top-level symbol definitions and verifies that `psi0`, `next`, `inside`, `kept`, `xsum`, `ysum`, `nx`, `ny`, `nz`, `Lx`, `Ly`, `Lz`, `dt`, and `sz` are defined.
-4. `compileProgram` evaluates scalar grid and timing parameters (`DRAWN` plus optional `film`, defaulting to `720`) in float64 and requires `zsum` whenever `nz > 1`.
-5. `tablesFor` walks the dependency graph of the step targets, marking `q` and every non-function symbol that transitively reads `q` as state-dependent, and collects all remaining referenced non-function values as static tables.
-6. `compileProgram` verifies `psi0` does not depend on `q`, evaluates all static tables and `psi0` once in float64 in the tab, and checks that `psi0` has `2 * nx * ny * nz` elements.
-7. `withoutDefinitions` removes the static table definitions and `q` from the program text, binds the float64 table outputs and `psi0` as external data inputs, and compiles each step target (`next`, `inside`, `kept`, `xsum`, `ysum`, and optional `zsum`) to gpu shader code and a buffer execution plan.
-8. `repl.html` converts the tables and `psi0` to float32 buffers, builds GPU pipelines via `buildRun`, awaits completion of queued GPU setup work to catch asynchronous shader errors, swaps the new run into the point-cloud viewer, destroys the old run's GPU buffers, and displays table/kernel timing metrics in `#status`.
+1. on load, `repl.html` acquires a WebGPU device, loads the in-tab compiler module from [browser-compiler](../components/browser-compiler.md), populates the editor from persisted browser storage or default `repl/program.sel`, and runs an initial compile.
+2. when the user triggers `Run`, `Reset`, or `Ctrl+Enter` / `Cmd+Enter`, the page persists the editor text and submits the `.sel` source to the in-tab compiler.
+3. the compiler parses top-level symbol definitions and verifies that all required grid, time-step, initial-wave, state-update, ledger, and marginal-density targets are defined (`zsum` required whenever `nz > 1`).
+4. dependency analysis partitions the program into evolving state symbols (anything transitively reading wave state) and static tables, and verifies that initial state `psi0` does not depend on evolving wave state.
+5. static tables and `psi0` are evaluated once in float64 inside the tab, checking that `psi0` contains `2 * nx * ny * nz` elements.
+6. static definitions are stripped from the step program, bound as external float32 buffer inputs, and each per-step target (`next`, `inside`, `kept`, `xsum`, `ysum`, and optional `zsum`) is lowered to WGSL shader code and a buffer execution plan.
+7. [point-cloud-viewer](../components/point-cloud-viewer.md) builds the new WebGPU pipelines, awaits device queue completion to catch asynchronous shader validation errors, atomically swaps the new run onto the canvas, releases the previous run's GPU buffers, and reports table and kernel compile timings in the status bar.
 
 ## failure modes
 
-- **WebGPU unavailable**: `repl.html` displays `This page needs WebGPU, and this browser has none. The film is at film.html.` in `#status` and aborts initialization.
-- **Missing `viewer/repl/` compiler bundle**: if `./repl/sel2metal.mjs` fails to import, `repl.html` displays `The compiler is missing: run repl.py first (see the README).` in `#status` and halts.
-- **Syntax, missing symbol, or shape error**: `compileProgram` throws `ProgramError` naming the offending symbol or tensor shape; `#status` turns red with the error text while the previously compiled wave continues running and rendering on the canvas.
-- **Uncaptured WebGPU validation error during pipeline build**: `device.onuncapturederror` records the message, `compile()` aborts before replacing `run`, and the prior valid simulation stays active.
-- **Runtime probability drift in an edited program**: if a user edit breaks unitarity and `|inside + absorbed - 1|` exceeds `2e-4`, `onStop` appends the step and ledger error to `#status` in red and halts stepping.
+- WebGPU unavailable: `repl.html` reports that live compilation requires WebGPU, points the user to `film.html`, and halts initialization.
+- missing `viewer/repl/` compiler bundle: page reports that the REPL compiler asset is missing (`run repl.py first`) and halts cleanly.
+- syntax, missing-symbol, or tensor-shape error: compiler surfaces a named diagnostic identifying the offending symbol or shape in the status bar while the previously compiled wave continues evolving on the canvas.
+- asynchronous WebGPU pipeline validation error: uncaptured error handler aborts the hot-swap before replacing the active run so the prior valid simulation stays live.
+- runtime unitarity drift in an edited program: if a user edit causes `|inside + absorbed - 1| > 2e-4`, the viewer halts stepping and displays the offending step and drift magnitude in the status bar.
