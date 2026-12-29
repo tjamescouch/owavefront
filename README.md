@@ -1,5 +1,14 @@
 # owavefront
 
+[![The flux-0.5 film: a wave packet splits around the flux tube and fringes form behind it, with a dark line on the axis](examples/files/film.gif)](examples/files/film.mp4)
+
+*Recorded from the precomputed full 3D SEL solve (flux 0.5), the same film the page plays
+when WebGPU isn't available. It is `viewer/film.html` with its default settings (400,000
+points), captured frame by frame in headless Chrome and encoded with ffmpeg; slowed to
+0.75× (9.5 s) with a slow orbit added by dragging. Between solved frames the page blends
+neighbouring frames, as it does when you watch it. [mp4](examples/files/film.mp4) (960×540,
+1.4 MB) · [play the film in your browser](https://tjamescouch.github.io/owavefront/film.html)*
+
 A 3D time-dependent Schrödinger solver written in [SEL](https://github.com/tjamescouch/sel),
 drawn as a point cloud of probability density on black. The first film is the
 Aharonov–Bohm effect: a wave packet splits around a flux tube it can never enter,
@@ -59,7 +68,7 @@ compares it with SEL's float64 answer, like the other runs.
 **The site.** `.github/workflows/pages.yml` builds it on every push to main and
 publishes it to GitHub Pages: it builds sel2metal (pinned commit) natively and as
 WebAssembly, runs `live.py`, `repl.py` and `run.py --solve-only` for both films, then
-`site.py` puts `viewer/` and their output in `_site/`. The SEL solves are slow on a
+`site.py` puts `viewer/` and their output in `_site/`, with the recorded clip as `film.mp4`. The SEL solves are slow on a
 hosted runner, so each is cached until `sel/`, `owave.py` or its script changes. Pull
 requests build the site without publishing it. To build the same site here:
 
@@ -78,6 +87,7 @@ requests build the site without publishing it. To build the same site here:
 | `reference.py` | independent answers (partial waves, the ring's Bessel energies), used by the tests and examples |
 | `examples/` | the gallery: `examples/files/make_images.py` regenerates and checks every picture |
 | `run.py`, `viewer/film.html` | export the film and show it |
+| `examples/files/film.mp4`, `film.gif` | the clip at the top: `film.html` recorded in headless Chrome (the site serves the mp4 as `film.mp4`) |
 | `live.py`, `viewer/index.html` | compile the solver for the browser and run it there |
 | `repl.py`, `viewer/repl.html` | an editor that compiles the whole program in the page (`viewer/repl.mjs`) |
 | `viewer/solver.mjs`, `viewer/view.mjs` | the WebGPU stepper and the point-cloud renderer both pages use |
