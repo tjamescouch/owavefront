@@ -102,6 +102,8 @@ at half a quantum the axis is dark; the 2D wave matches the partial-wave solutio
 3D reduces to 2D for a straight tube; ground-state energies match Bessel functions
 of order |m − α|.
 
+**Specification.** Product architecture and component contracts live in [`owl/product.md`](owl/product.md) (part of the [omnicompile](https://github.com/tjamescouch/omnicompile) ecosystem).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
