@@ -17,8 +17,9 @@ browser runtime that steps compiled wave kernels on the gpu, samples probability
 - slice 3d volumetric wavefields interactively along arbitrary `XY`, `XZ`, `YZ`, or oblique cutting planes, rendering phase-colored complex amplitude (`arg(psi)` hue by `|psi|^2` luminance), probability-current streamlines `J = Im(psi* grad psi)`, and iso-density contour shells alongside the point cloud [not-implemented: 3d wavefields currently render exclusively through additive inverse-CDF point-cloud sampling without interactive volumetric cross-section planes or phase/flux-current overlays]
 - fall back automatically from `index.html` to `film.html` when WebGPU is unavailable, streaming gzipped 3d film frames in batches of `6` and interpolating neighboring densities at `24` frames per second (or holding `?frame=N`) [partial: the settings dialog maps `full-3d` to `flux-0.5` and lists only `flux-0.5` and `flux-0`; custom flux films require `?film=flux-<F>` in the URL]
 - toggle the minimal settings overlay with `S` (and close with `Esc`), keeping zero UI chrome on screen otherwise [partial: `repl.html` omits the `S` settings popup and fixes point capacity at `400,000` and unit brightness]
-- edit, compile (`Ctrl+Enter` / `Cmd+Enter`), reset, and hot-swap full `.sel` solver programs in `repl.html` while keeping the last valid wave running on compile errors [not-implemented: `repl.html` requires WebGPU compute and has no precomputed film fallback]
-- compare browser float32 wave states against float64 reference snapshots at step `380` and verify probability conservation across all `720` steps in `check.html`
+- edit, compile (`Ctrl+Enter` / `Cmd+Enter`), reset, and hot-swap full `.sel` solver programs in `repl.html` while keeping the last valid wave running on compile errors
+- offer the precomputed film from `repl.html` when WebGPU is unavailable [not-implemented: the page names `film.html` in its status bar and stops]
+- compare browser float32 wave states against float64 reference snapshots at step `380` and verify probability conservation across all `720` steps in `check.html`, which checks the three live runs by default and the repl's starting program only when `?run=` names `repl`
 
 ## interfaces
 
@@ -34,7 +35,10 @@ depends on:
 ## invariants
 
 - `?run=` in the URL query string always overrides any `run` persisted in browser storage
-- live stepping halts immediately if `|inside + absorbed - 1| > 2e-4` or `NaN` at any step
+- live stepping halts immediately if `|inside + absorbed - 1| > 2e-4` or `NaN` at any step [partial: the ledger is read back asynchronously, so up to `3` batches of `8` steps are already dispatched; the step reported is the last one dispatched, not the one that drifted; drift in batches still in flight when the loop restarts is discarded unseen]
 - step batches exceed neither `64` steps per call nor active run generation boundaries: stale asynchronous readbacks from a reset or destroyed run are discarded
-- `check.html` reports `PASS` only when relative L2 state error against the float64 solver at step `380` is `< 1e-3` and worst-case ledger drift across `720` steps is `< 1e-3`
+- `check.html` reports `PASS` only when relative L2 state error against the float64 solver at step `380` is `< 1e-3` and worst-case ledger drift across `720` steps is at most `2e-4`, the same shared constant at which live stepping halts [partial: the page still passes any drift under `1e-3`, and each page has its own number]
+- on an M3 Ultra all four runs pass with state error below `1e-5` and ledger drift below `2e-5`
+- `96` steps per second needs a gpu step of at most `10.4` ms: an M3 Ultra takes `0.4` ms for the 2d runs and `7.7` ms for `full-3d`; a slower gpu plays slower, never with skipped steps
+- 2d runs treat `z` as endless, while `full-3d` has absorbing edges and walls at `z = ±7`: the density along `z` differs by at most `1%` of its peak through step `720`
 - per-point random coordinates remain fixed across frames so particles flow smoothly with probability density without resampling flicker
