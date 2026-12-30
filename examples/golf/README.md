@@ -109,7 +109,8 @@ flight; nothing in the game uses it.
   the strength by 4 (27 with the bank), and the test fails for each.
 - **The page.** `tests/golf_page.mjs` plays the page's own `game.mjs` in node. Forgetting what
   the edges took, a bent draw and a flattering number are each caught.
-- **The grid.** @GRID@
+- **The grid.** The fastest putt on cells ⅔ the size with half the time step: the chance in the
+  cup differs by at most 0.28 of a point at any moment.
 - **The edges.** They start 3 beyond the dotted line at the sides and 2.5 beyond it above and
   below. Over 480 putts from ten places, at speeds 4, 6 and 9 in all directions, against a box
   too big for anything to come back, they change the chance in the cup by at most 0.012 of a
