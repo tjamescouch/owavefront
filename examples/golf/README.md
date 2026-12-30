@@ -2,7 +2,8 @@
 
 One hole, played with an electron. The ball is a wave stepped live by this repo's solver:
 putt it and it spreads, bends round the walls and goes through both gaps at once. Then
-look, and it is found in one place, by chance. A good putt piles the odds up on the cup.
+look, and it is found in one place, by chance. A good putt piles the odds up on the cup,
+and the cup glows with the chance inside it right now.
 
 ![The wave passing both gaps on its way to the cup](golf.png)
 
@@ -19,19 +20,36 @@ measure. With the keyboard, the arrows aim and set the speed, and space putts an
 measures. It needs WebGPU, and says so in a browser that has none.
 
 `?watch` (or `--watch`) plays by itself, with the same pointer events a hand would send,
-some putts careful and some not, until somebody clicks, touches or presses a key.
+some putts careful and some not. The first click, touch or key takes over: it clears the
+card and puts the ball on the tee, and plays nothing.
 
 ## The rules
 
-- A measurement draws one grid point with probability |ψ|² dV, at the step you asked for.
-  In the cup, you are in. On the fairway, the next putt starts there.
+- When you measure, the ball turns up in one place. The more wave there is at a place, the
+  likelier it is to be there: twice the wave's strength, four times the chance. Nothing else
+  counts, not your aim and not your last shot. Exactly, one grid point is drawn with
+  probability
+
+  ```math
+  P(\text{point}) = |\psi|^2\, dV
+  ```
+
+  at the step you asked for. In the cup, you are in. On the fairway, the next putt starts there.
 - The edges of the box absorb the wave. What they have taken is a place the ball can be:
-  with that probability it is not found at all. Not found, or found past the dotted line,
-  is out of bounds: the stroke counts and the ball goes back to where it was.
+  with that probability it is not found at all. Not found, or found past the dotted line
+  or on the bank behind the cup, is out of bounds: the stroke counts and the ball goes back to where it was.
 - The number after a shot is the chance it had of going in when it was measured.
 - Nobody measures for 800 steps (8 s), or until 95% is gone: it is measured anyway.
-- Every measurement makes a new ball: a Gaussian of width 0.75 where it was found, less
-  any part of it inside a wall.
+- Every measurement makes a new ball: a Gaussian of width 0.75 where it was found, less any
+  part of it inside a wall or across the wall from it. In front of a gap, the part that a
+  straight line from the ball reaches through the gap stays.
+- The bank is low. A slow ball bounces off it into the cup; at full speed much of the wave
+  goes over the top, and is out of bounds.
+
+The bright stripes in a moving ball are its wavefronts. They show which way it goes and how
+fast, and the ball can be found between them as easily as on them. Dark lanes that lie along
+the motion, behind the two gaps for instance, are different: there the wave through one gap
+cancels the wave through the other, and the ball really is seldom found there.
 
 The draw uses the browser's cryptographic random numbers and nothing else; `rules.mjs`
 is the whole of it.
@@ -47,20 +65,31 @@ camera, which shows no wavefronts and leaves no room for a drag to aim.
 
 ## What a putt is worth
 
-From the tee, on the page's own kernels (`odds.mjs`; an M3 Ultra):
+From the tee, on the page's own kernels (`odds.mjs`; an M3 Ultra), each at its best moment
+unless it says otherwise:
 
 | Putt | Chance of going in |
 | --- | --- |
-| the best found: full speed, 8° up, at the best moment | 31.5% |
-| full speed straight at the cup, at the best moment | 30.7% |
-| full speed straight ahead, at the best moment | 28.6% |
-| any speed, within 45° of ahead, at any moment | 2.3 ± 0.2% |
-| any speed, any direction, at any moment | 0.6 ± 0.1% |
+| the best found: speed 6 of 4 to 9, 24° down | 35.9% |
+| speed 6, straight at the cup | 35.4% |
+| full speed, the best direction | 16.1% |
+| full speed, straight at the cup | 15.6% |
+| full speed, straight ahead | 10.2% |
+| any speed, within 45° of the cup, at any moment | 3.5 ± 0.3% |
+| any speed, any direction, at any moment | 0.7 ± 0.2% |
 
-The best moment is just after the wave bounces off the bank behind the cup, whose focus is
-the cup; the first pass is worth about 13%. The aim is forgiving (anything from 2° to 18°
-is within 3 points of the best) and the timing is not: the chance is above 20% for 0.7 s.
-From beyond the wall the best putts are worth 60 to 80%.
+| Speed | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | --- | --- | --- | --- | --- | --- |
+| best chance | 21% | 32% | 36% | 28% | 23% | 16% |
+
+So a well-played putt beats a careless one by 20 points, and most of that is speed and
+timing. The aim is forgiving: at speed 6 anything from 16° to 30° down is within 3 points of
+the best. The chance is above 20% for 1.5 s of the best putt.
+
+`sweep.py` found this hole. It tries courses (walls, gaps, bank, cup and tee, never the rules
+or the odds) and scores each by how far the best putt beats the careless ones. It takes the
+tables from SEL and applies them to many putts at once, and a test holds it to SEL's own
+flight; nothing in the game uses it.
 
 ## Is it right?
 
@@ -71,16 +100,20 @@ From beyond the wall the best putts are worth 60 to 80%.
   (drawing from |ψ|, handing the lost part back, a slight nudge) are each caught.
 - **The ledger.** Inside + lost stays at 1 within 1e-9 in float64, also for a putt fired
   into the edge. The page checks it at every step in float32 and stops if it is off by 2e-4.
-- **The grid.** The fastest putt on cells ⅔ the size with half the time step: the chance in
-  a smooth-rimmed cup is 0.2719 against 0.2715. In the game's cup, whose rim is made of
-  cells, the most it differs at any moment is 0.4 of a percentage point (0.6 over a wider
-  set of putts).
-- **The edges.** They absorb slow waves badly, so they are 5 wide here, softer than the
-  film's, and the slowest putt is 4. Against a box too big for anything to come back, over
-  putts from four places in twelve directions at three speeds, the chance in the cup
-  changes by at most 0.25 of a point, and where a missed ball lands by at most 3 points.
-
-The sweeps over many putts were made with a separate numpy/torch copy of the same scheme
-that is not kept here; the tests repeat one case of each in SEL.
+- **The generator.** `uniform()` over 640,000 draws is even in its first bits and in later
+  ones. Three skewed versions of it are each caught.
+- **Another solver.** `tests/golf_apart.py` flies the best putt with Fourier transforms, on
+  its own grid, from its own copy of the hole's numbers; it shares no code with the game. The
+  chance in the cup is 35.6% there and 35.9% here, and at no moment do the two differ by more
+  than 0.3 of a point. A planted pull towards the cup moves it by 6 points and walls of half
+  the strength by 4 (27 with the bank), and the test fails for each.
+- **The page.** `tests/golf_page.mjs` plays the page's own `game.mjs` in node. Forgetting what
+  the edges took, a bent draw and a flattering number are each caught.
+- **The grid.** @GRID@
+- **The edges.** They start 3 beyond the dotted line at the sides and 2.5 beyond it above and
+  below. Over 480 putts from ten places, at speeds 4, 6 and 9 in all directions, against a box
+  too big for anything to come back, they change the chance in the cup by at most 0.012 of a
+  point, and the chance of landing on the fairway by at most 0.28. (An earlier version of this
+  page gave 0.25 for the cup. That was wrong: a slow putt fired away from the cup gained 0.7.)
 
 Not shown: how it runs on a phone's GPU, or in Safari or Firefox.

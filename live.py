@@ -25,6 +25,25 @@ RUNS = {"flux-0.5": dict(owave.FLAT, alpha=0.5),
 CHECK_AT = 380                                  # the step the check page compares
 
 
+def build(name, p, sel2metal, out):
+    prog = owave.program(p)
+    tables = {t: np.asarray(prog[t], float) for t in TABLES}
+    tables["q"] = np.asarray(prog["psi0"], float)
+    out.mkdir(parents=True)
+    targets = ["next", "inside", "kept", "xsum", "ysum"] + (["zsum"] if p["nz"] > 1 else [])
+    emit(sel2metal, [owave.HERE / "sel" / f for f in ("schrodinger.sel", "live.sel")], targets,
+         tables | {n: np.float64(p[n]) for n in ("nx", "ny", "nz")}, out)
+    index = pack(tables, out)
+    n = CHECK_AT // p["steps"]
+    _, _, psi, inside, absorbed = owave.run(p, n)
+    np.stack([psi.real, psi.imag]).astype("<f4").tofile(out / "check.bin")
+    meta = {k: p[k] for k in ("nx", "ny", "nz", "Lx", "Ly", "Lz", "dt", "sz", "alpha")}
+    meta |= dict(steps=STEPS, targets=targets, tables=index,
+                 check=dict(step=n * p["steps"], inside=inside, absorbed=absorbed))
+    (out / "meta.json").write_text(json.dumps(meta))
+    print(f"{name}: {sum(f.stat().st_size for f in out.iterdir()) / 1e6:.1f} MB")
+
+
 def emit(sel2metal, files, targets, data, out):
     """Compile the targets of these .sel files (one program) to out/<target>.wgsl and
     .json. The names in data are the kernels' inputs."""
@@ -46,25 +65,6 @@ def pack(tables, out):
             index[t] = [at, v.size]
             at += f.write(v.astype("<f4").tobytes())
     return index
-
-
-def build(name, p, sel2metal, out):
-    prog = owave.program(p)
-    tables = {t: np.asarray(prog[t], float) for t in TABLES}
-    tables["q"] = np.asarray(prog["psi0"], float)
-    out.mkdir(parents=True)
-    targets = ["next", "inside", "kept", "xsum", "ysum"] + (["zsum"] if p["nz"] > 1 else [])
-    emit(sel2metal, [owave.HERE / "sel" / f for f in ("schrodinger.sel", "live.sel")], targets,
-         tables | {n: np.float64(p[n]) for n in ("nx", "ny", "nz")}, out)
-    index = pack(tables, out)
-    n = CHECK_AT // p["steps"]
-    _, _, psi, inside, absorbed = owave.run(p, n)
-    np.stack([psi.real, psi.imag]).astype("<f4").tofile(out / "check.bin")
-    meta = {k: p[k] for k in ("nx", "ny", "nz", "Lx", "Ly", "Lz", "dt", "sz", "alpha")}
-    meta |= dict(steps=STEPS, targets=targets, tables=index,
-                 check=dict(step=n * p["steps"], inside=inside, absorbed=absorbed))
-    (out / "meta.json").write_text(json.dumps(meta))
-    print(f"{name}: {sum(f.stat().st_size for f in out.iterdir()) / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

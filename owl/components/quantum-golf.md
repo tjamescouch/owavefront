@@ -4,7 +4,7 @@ one-hole browser game whose ball is a live 2d electron wave: a drag putts it, a 
 
 ## state
 
-- course tables made in float64 from `.sel`: walls with two gaps, a parabolic bank with the cup at its focus, `0`/`1` masks for the cup and the fairway
+- course tables made in float64 from `.sel`: a wall with two gaps, a low parabolic bank behind the cup, `0`/`1` masks for the cup and the fairway
 - the ball's position, the strokes of the hole so far, and the chance the last shot had
 - the wave, its step, and the `inside`/`absorbed` ledger kept by the live stepper
 
@@ -12,16 +12,18 @@ one-hole browser game whose ball is a live 2d electron wave: a drag putts it, a 
 
 - putt by dragging back and letting go with mouse or touch, the drag setting direction and speed between `4` and `9`, or by arrow keys and space
 - step the wave at `96` steps/s and measure it at the moment of a click, tap or space, or after `800` steps, or once `95%` of it has been absorbed
-- show after each shot the chance it had of going in, with one mark per stroke, and no other word on the screen except `autoplay` in watch mode
-- play itself under `?watch` through the same pointer events a player sends, careful and careless putts mixed, until any trusted click, touch or key hands over control
+- show after each shot the chance it had of going in, labelled `chance in the cup`, with one mark per stroke
+- make the cup glow with the chance inside it at the current step
+- keep the page to one line saying that the stripes show motion, one link to how it works, and `autoplay` in watch mode
+- play itself under `?watch` through the same pointer events a player sends, careful and careless putts mixed, until any trusted click, touch or key takes over, which clears the card and tees the ball up but plays nothing
 - report in plain words when WebGPU is missing, the build does not load, or the device is lost
-- be fun to people who are not told how to play it [not-implemented: nobody but its author has judged the prototype]
 
 ## interfaces
 
 exposes:
 - `viewer/golf/index.html[?watch]` - the game, built and served like the live runs
 - `python examples/golf/golf.py [--build-only] [--watch] [--port P] [--no-open]` - compile the hole and serve it on loopback
+- `python examples/golf/sweep.py [--set NAME=VALUE ...] [--search SECONDS]` - score a hole by many putts at once, for choosing the course only
 
 depends on:
 - [solver](solver.md) for the kinetic step, damping, probability and tables, used unchanged
@@ -34,6 +36,18 @@ depends on:
 - a ball not found, or found off the fairway, is out of bounds: the stroke counts and the next putt starts from the same place
 - the shown chance is the probability in the cup mask that the draw itself uses, at the measured step
 - draws match `|psi|^2` within `4` standard deviations of chi-squared over `40,000` seeded draws, and a sampler that draws from `|psi|`, returns the lost part or is nudged by `u^0.9` fails that test
+- the browser's generator is even in its leading and later bits over `640,000` draws, and `u^0.8`, `u^1.02` and `0.99u` fail that test
 - the fastest putt's chance changes by less than `1` percentage point at any moment on cells two thirds the size with half the time step
-- absorbing edges change the slowest putt's chance by less than `0.3` percentage points and its probability on the fairway by less than `4`
+- the best putt's chances in the cup and on the fairway stay within `1` percentage point, at every tenth step, of a test-only fourier solver that shares no code or numbers with the game; a pull towards the cup or walls of half the strength fails that test
+- absorbing edges change the chance in the cup by less than `0.1` percentage points and the chance on the fairway by less than `0.5`, over `480` putts from ten lies in all directions at speeds `4`, `6` and `9`
+- a new ball beside a solid wall has less than `0.0001` of its probability across it; in front of a gap it may reach through in a straight line
+- from the tee the best putt beats a full-speed putt at the cup or straight ahead by at least `10` percentage points at its best moment, and full speed is not the best speed
+- course choices change walls, cup and tee only, never the rules or the draw
 - the page stops with a message if `|inside + absorbed - 1|` exceeds `2e-4`
+
+## perceptions
+
+- the game is fun to people who are not told how to play it. [partial: built, not yet judged]
+  - judges: 20 people who have not seen it, half of them on a phone
+  - asked: after five minutes alone with it, "would you play another hole?"
+  - passes: 14 or more say yes, and 16 or more putt within 20 seconds without help

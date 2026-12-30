@@ -16,18 +16,22 @@ export async function odds({random = 150, every = 10} = {}) {
     return chance;
   };
   const top = c => Math.max(...c), mean = v => v.reduce((a, b) => a + b, 0) / v.length;
+  const toCup = Math.atan2(cy - tee[1], cx - tee[0]) * 180 / Math.PI;
   let best = {chance: 0};
-  for (const speed of [4, 6, 8, 9]) for (let angle = -8; angle <= 24; angle += 2) {
+  const bySpeed = {}, byAngle = {};
+  for (let speed = slowest; speed <= fastest; speed++) for (let angle = -40; angle <= 0; angle += 2) {
     const c = await putt(speed, angle), chance = top(c);
-    if (chance > best.chance) best = {chance, speed, angle, step: every * (c.indexOf(chance) + 1)};
+    bySpeed[speed] = Math.max(bySpeed[speed] ?? 0, chance);
+    if (chance > best.chance) best = {chance, speed, angle, step: every * (c.indexOf(chance) + 1), above20: every * c.filter(v => v > .2).length};
   }
-  const level = await putt(fastest, 0), atCup = await putt(fastest, Math.atan2(cy - tee[1], cx - tee[0]) * 180 / Math.PI);
-  const any = [], ahead = [];
+  for (let angle = -40; angle <= 0; angle += 2) byAngle[angle] = top(await putt(best.speed, angle));
+  const ahead = top(await putt(fastest, 0)), atCup = top(await putt(fastest, toCup)), atCupPaced = top(await putt(best.speed, toCup));
+  const any = [], towards = [];
   const speed = () => slowest + (fastest - slowest) * Math.random();
   for (let i = 0; i < random; i++) {
     any.push(mean(await putt(speed(), 360 * Math.random())));            // averaged over a random moment
-    ahead.push(mean(await putt(speed(), 90 * Math.random() - 45)));
+    towards.push(mean(await putt(speed(), toCup + 90 * Math.random() - 45)));
   }
   const error = v => Math.sqrt(mean(v.map(x => (x - mean(v)) ** 2)) / v.length);
-  return {best, level: top(level), atCup: top(atCup), random: [mean(any), error(any)], randomAhead: [mean(ahead), error(ahead)]};
+  return {best, bySpeed, byAngle, careless: {atCup, ahead}, atCupPaced, random: [mean(any), error(any)], randomTowards: [mean(towards), error(towards)]};
 }
