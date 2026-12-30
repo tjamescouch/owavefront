@@ -14,8 +14,8 @@ how `repl.html` partitions an edited `.sel` solver program, evaluates static tab
 
 ## failure modes
 
-- WebGPU unavailable: `repl.html` reports that live compilation requires WebGPU, points the user to `film.html`, and halts initialization.
+- WebGPU unavailable: `repl.html` reports that live compilation requires WebGPU, links to the film, and halts initialization.
 - missing `viewer/repl/` compiler bundle: page reports that the REPL compiler asset is missing (`run repl.py first`) and halts cleanly.
 - syntax, missing-symbol, or tensor-shape error: compiler surfaces a named diagnostic identifying the offending symbol or shape in the status bar while the previously compiled wave continues evolving on the canvas.
 - asynchronous WebGPU pipeline validation error: uncaptured error handler aborts the hot-swap before replacing the active run so the prior valid simulation stays live.
-- runtime unitarity drift in an edited program: if a user edit causes `|inside + absorbed - 1| > 2e-4`, the viewer halts stepping and displays the offending step and drift magnitude in the status bar [partial: the step shown is the last one dispatched, up to `23` past the one that drifted].
+- runtime unitarity drift in an edited program: if a user edit causes `|inside + absorbed - 1| > 2e-4`, the viewer halts stepping and displays the offending step and drift magnitude in the status bar.

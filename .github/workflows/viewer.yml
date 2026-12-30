@@ -1,0 +1,24 @@
+name: viewer
+
+# The pages in headless Chrome: the drift halt, the messages, the settings. The runs are
+# made by hand in the test, so this needs neither sel2metal nor a solve. The runner has
+# no GPU; Chrome's software one (SwiftShader) does WebGPU and WebGL.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chrome:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node --test tests/viewer.test.mjs
