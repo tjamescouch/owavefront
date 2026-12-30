@@ -121,10 +121,12 @@ flight; nothing in the game uses it.
   caught. `tests/golf.test.mjs` flies the best putt in the built page in headless Chrome: after
   440 steps in float32 the wave is within 1.2 × 10⁻⁵ of SEL's and the chance within 0.001 of a point.
 - **Flashing.** The same file plays the page on a clock of its own and counts, at every
-  spot of 4 × 4 pixels, rises and falls of a tenth of full luminance. Nothing flashes more than three times in a
-  second. Full-speed putts reach one or two, the worst of some 70 putts tried from all over the
-  course two and a half, and autoplay three. Drawn and clocked as in the first version, a
-  full-speed putt into the wall goes past three over some 8,500 pixels, and the test fails.
+  spot of 4 × 4 pixels, rises and falls of a tenth of full luminance. Nothing flashes more
+  than three times in a second. Full-speed putts reach one or two, the worst of some 70 putts
+  tried from all over the course two and a half, and autoplay at most two. Drawn and clocked
+  as in the first version, a full-speed putt into the wall goes past three, and the test fails.
+  It all takes a minute with a GPU. Without one it takes over an hour, so GitHub plays each
+  part on a machine of its own, and publishes nothing unless they all pass.
 - **The grid.** The fastest putt on cells ⅔ the size with half the time step: the chance in the
   cup differs by at most 0.28 of a point at any moment.
 - **The edges.** They start 3 beyond the dotted line at the sides and 2.5 beyond it above and

@@ -203,7 +203,10 @@ function overlay(aim, now) {
     dot(hole, 2.2 * r, g);
   }
   ring(hole, r, won ? 4 : 2.5, '#ffd166');
-  if (won && !quiet) ring(hole, r * (1 + 1.2 * (since % 1)), 3 * (1 - since % 1), '#ffd166');
+  if (won && !quiet && since > .7) {                    // once the wave is gone, two slow rings
+    const t = (since - .7) / 1.25 % 1;
+    ring(hole, r * (1 + 1.2 * t), 3 * (1 - t), '#ffd166');
+  }
   line(hole, [hole[0], hole[1] - 1.7 * s], 2.5, '#ffd166');
   ink.beginPath(); ink.moveTo(hole[0], hole[1] - 1.7 * s); ink.lineTo(hole[0] + .8 * s, hole[1] - 1.4 * s); ink.lineTo(hole[0], hole[1] - 1.1 * s); ink.fillStyle = '#ffd166'; ink.fill();
 
@@ -215,7 +218,7 @@ function overlay(aim, now) {
     line(on(0), on(-back), 2, '#ffffffa0', [4, 6]);
     line(on(.6), tip, 3, '#fff');
     for (const t of [2.6, -2.6]) line(tip, [tip[0] + 12 * Math.cos(a + t), tip[1] + 12 * Math.sin(a + t)], 3, '#fff');
-    if (finger) { dot(on(-back), 11, '#ffffff50'); ring(on(-back), 11, 2, '#fff'); }
+    if (finger) dot(on(-back), 12, '#ffffff90');
     ink.globalAlpha = 1;
   };
   if (game.state === 'aim') {
@@ -227,7 +230,7 @@ function overlay(aim, now) {
     }
     lump(toScreen(game.ball), '#fff');
   } else if (game.state === 'settle') {
-    if (seen.at) { const p = toScreen(seen.at), g = Math.min(1, since / .2); lump(p, seen.out ? '#ff8f70' : '#fff'); if (!quiet) ring(p, size + 2 * s * (1 - g), 3 * (1 - g), '#fff'); }
+    if (seen.at) lump(toScreen(seen.at), seen.out ? '#ff8f70' : '#fff');
   }
 
   // the chance the shot had, and a mark for every stroke, on the bank behind the cup

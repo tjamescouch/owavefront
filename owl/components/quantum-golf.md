@@ -45,7 +45,7 @@ depends on:
 - a new ball beside a solid wall, `2` or more from a gap's end, has less than `0.0001` of its probability across it; nearer, what a straight line through the gap reaches stays: up to `0.14` just past the gap's end, more in front of it
 - from the tee the best putt beats a full-speed putt at the cup or straight ahead by at least `10` percentage points at its best moment, and full speed is not the best speed
 - the kernels and tables handed to the page give the `.sel` putt, step and sums within `1e-9` in float64, and the built page's best putt stays within `1e-3` relative L2 of the `.sel` wave and `1e-4` of its chances over `440` steps
-- no spot of `4 x 4` pixels at `1280 x 800` rises and falls by `0.1` of full luminance more than `3` times in any second, in flight at any allowed putt, in the hint or in autoplay, nor more than `2` times in flight under reduced motion
+- no spot of `4 x 4` pixels at `1280 x 800` rises and falls by `0.1` of full luminance more than `3` times in any second, in flight at any allowed putt, nor more than `2` times in the hint, in autoplay or in flight under reduced motion
 - the ball lies where it was found, or where it was putted from when out, and flies the way it was dragged
 - course choices change walls, cup and tee only, never the rules or the draw
 - the page stops with a message if `|inside + absorbed - 1|` exceeds `2e-4`

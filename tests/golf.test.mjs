@@ -1,6 +1,9 @@
 // The built game (viewer/golf/) in a real browser: node --test tests/golf.test.mjs
 // after examples/golf/golf.py --build-only. Its kernels and tables give SEL's own answer,
 // and nothing on the screen flashes.
+//
+// A machine without a GPU needs an hour for all of it, so pages.yml gives each part a machine
+// of its own: --list names the parts, and GOLF_PART picks one.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {after, before, test} from 'node:test';
@@ -9,6 +12,7 @@ import {openChrome, serve} from './chrome.mjs';
 import {clock} from './golf_flash.mjs';
 
 const VIEWER = fileURLToPath(new URL('../viewer/', import.meta.url)), GAME = '/golf/game.mjs';
+const parts = {};
 let site, chrome;
 before(async () => { site = await serve(VIEWER); chrome = await openChrome(); });
 after(async () => { await chrome?.close(); site?.close(); });
@@ -19,7 +23,7 @@ const open = async (query = '', more = {}) => {
   return page;
 };
 
-test('the built kernels and tables give the putt that SEL solves', async () => {
+parts['the built game gives the putt that SEL solves'] = async () => {
   const {check} = JSON.parse(readFileSync(VIEWER + 'golf/meta.json')), page = await open();
   const got = await page.run(`(async () => {
     const {device, run, game, place} = quantumGolf, {check} = run.meta, chance = [], [x, y, ...k] = check.shot;
@@ -40,27 +44,43 @@ test('the built kernels and tables give the putt that SEL solves', async () => {
   assert.equal(got.failed, null);
   assert.ok(got.off < 1e-3 && worst < 1e-4 && check.holed.at(-1) > .3);
   await page.close();
-});
+};
 
 // The worst putts known: at full speed into the solid wall and at the cup, from between the
 // gaps, and slow ones across their own echo. From x, y; direction in degrees; speed.
 const PUTTS = [[-3.5, -2.5, 0, 9], [-5.1, 3.1, -26, 9], [0, -1, 0, 9], [3, 4.8, 180, 4]];
-const fly = (page, [x, y, degrees, speed]) => page.run(`(async () => {
+const fly = (page, [x, y, degrees, speed], done = 'false') => page.run(`(async () => {
   const {game, putt} = quantumGolf, a = ${degrees} * Math.PI / 180;
   game.ball = [${x}, ${y}]; flash.clear(); putt([${speed} * Math.cos(a), ${speed} * Math.sin(a)]);
-  return await flash.play(9.5, () => game.state === 'aim');
+  return await flash.play(13, () => game.state === 'aim' || ${done});
 })()`);
 
-test('no spot flashes more than three times in a second', async () => {
+// Two turns of a spot are one flash: at most three in a second, or two with reduced motion.
+// Each putt is solved once and drawn twice.
+for (const putt of PUTTS) {
+  parts[`flashes of a putt from ${putt[0]} ${putt[1]} at ${putt[2]} degrees, speed ${putt[3]}`] = async () => {
+    const page = await open('', {before: clock()});
+    await page.run('flash.record()');
+    const got = await fly(page, putt), steps = await page.run('quantumGolf.run.step');
+    console.log(JSON.stringify(got));
+    assert.ok(got.most <= 6 && got.most > 0);
+    await page.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
+    await page.until(`matchMedia('(prefers-reduced-motion: reduce)').matches`);
+    await page.run('flash.replay()');
+    const calm = await fly(page, putt);
+    console.log('reduced motion', JSON.stringify(calm));
+    assert.ok(calm.most <= 4 && calm.most > 0);
+    assert.equal(await page.run('quantumGolf.run.step'), steps);
+    assert.deepEqual(page.said, []);
+    await page.close();
+  };
+}
+
+parts['flashes of the hint and of aiming'] = async () => {
   const page = await open('', {before: clock()});
   const hint = await page.run('flash.play(6)');
   console.log('the hint', JSON.stringify(hint));
-  assert.ok(hint.most <= 6);
-  for (const putt of PUTTS) {
-    const got = await fly(page, putt);
-    console.log(putt.join(' '), JSON.stringify(got));
-    assert.ok(got.most <= 6 && got.most > 0, String(putt));
-  }
+  assert.ok(hint.most <= 4);
   // aiming: a frantic swing from side to side, then two arrow keys held down. The arrow goes
   // where the hand does; it is the wave that must not flash.
   await page.run(`flash.clear(); flash.wave = true`);
@@ -75,37 +95,34 @@ test('no spot flashes more than three times in a second', async () => {
   console.log('aiming', JSON.stringify(swing));
   assert.ok(swing.most <= 6);
   await page.close();
-});
+};
 
-test('nor does anything in autoplay', async () => {
-  for (const seed of [1, 2, 3]) {
-    const page = await open('?watch', {before: clock(seed)}), got = await page.run('flash.play(24)');
-    console.log('autoplay', seed, JSON.stringify(got));
-    assert.ok(got.most <= 6 && await page.run('quantumGolf.game.played') >= 1, String(seed));
+// The real page from start to finish, solving as it plays.
+for (const seed of [1, 2, 3]) {
+  parts[`flashes of autoplay, seed ${seed}`] = async () => {
+    const page = await open('?watch', {before: clock(seed)}), got = await page.run('flash.limit = 4, flash.play(24)');
+    console.log(JSON.stringify(got));
+    assert.ok(got.most <= 4 && await page.run('quantumGolf.game.played') >= 1);
     await page.close();
-  }
-});
+  };
+}
 
-test('with reduced motion, no spot flashes more than twice', async () => {
-  const page = await open('', {before: clock(), still: true});
-  for (const putt of PUTTS) {
-    const got = await fly(page, putt);
-    console.log(putt.join(' '), JSON.stringify(got));
-    assert.ok(got.most <= 4, String(putt));
-  }
-  await page.close();
-});
-
-test('the first version, 96 steps a second and stripes left to run, is caught', async () => {
+// At 96 steps a second, with the stripes left to run.
+parts['the first version is caught'] = async () => {
   let source = readFileSync(VIEWER + 'golf/game.mjs', 'utf8');
   for (const [was, then] of [['draw(view, light, turn(k), fade(k, dt));', 'draw(view, light, 0, 1);'], ['STEPS_PER_SECOND = 72', 'STEPS_PER_SECOND = 96']]) {
     assert.equal(source.split(was).length, 2, was);
     source = source.replace(was, then);
   }
   site.extra[GAME] = source;
-  const page = await open('', {before: clock()}), got = await fly(page, PUTTS[0]);
+  const page = await open('', {before: clock()}), got = await fly(page, PUTTS[0], 'flash.spots() > 100');
   delete site.extra[GAME];
   console.log(JSON.stringify(got));
   assert.ok(got.most > 6 && got.spots > 100);
   await page.close();
-});
+};
+
+const only = process.env.GOLF_PART;
+if (process.argv.includes('--list')) { console.log(JSON.stringify(Object.keys(parts))); process.exit(); }
+if (only && !parts[only]) throw new Error(`no such part: ${only}`);
+for (const [name, run] of Object.entries(parts)) if (!only || only === name) test(name, run);

@@ -17,7 +17,8 @@ export const clock = (seed = 1) => `(() => {
   window.requestAnimationFrame = f => { frames.push(f); return ++id; };
   window.setTimeout = (f, ms = 0) => { timers.push([now + ms, f]); return ++id; };
   const lin = Float32Array.from({length: 256}, (_, v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
-  const idle = () => window.quantumGolf ? quantumGolf.run.read(quantumGolf.run.input.dV) : new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = ok; c.port2.postMessage(0); });
+  let taping = null;                       // the next frame waits for the wave to be on the tape
+  const idle = async () => { if (window.quantumGolf) { await quantumGolf.run.read(quantumGolf.run.input.dV); await taping; } else await new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = ok; c.port2.postMessage(0); }); };
   const HELD = 16;                        // so many of a spot's last turns are kept
   let seen = null, W, H, ink, lo, hi, way, count, when;
   function look() {
@@ -40,7 +41,7 @@ export const clock = (seed = 1) => `(() => {
       let k = 1;
       while (k < HELD && k < count[i] && now - when[i * HELD + (count[i] - 1 - k) % HELD] < 1000) k++;
       if (k > seen.most) { seen.most = k; seen.at = [i % W, Math.floor(i / W), Math.round(now)]; }
-      if (k > 6 && !seen.bad[i]) { seen.bad[i] = 1; seen.spots++; }
+      if (k > flash.limit && !seen.bad[i]) { seen.bad[i] = 1; seen.spots++; }
     }
   }
   window.flash = {
@@ -59,6 +60,29 @@ export const clock = (seed = 1) => `(() => {
       return seen && {most: seen.most, spots: seen.spots, at: seen.at};
     },
     clear() { seen = null; },
+    spots: () => seen?.spots ?? 0,
+    limit: 6,                             // a spot that turns more often in a second is one of the spots
     wave: false,                          // look at the wave alone, without what is drawn over it
+    // Solve a putt once and draw it twice: record() keeps the wave after every batch of steps,
+    // and replay() then gives the page the same waves, in the same order, in place of solving
+    // them again.
+    record() {
+      const {run} = quantumGolf, advance = run.advance, tape = [];
+      const keep = async n => {
+        const bad = await advance(n), {step, inside, absorbed} = run;
+        tape.push({q: await run.read(run.input.q), step, inside, absorbed, bad});
+        return bad;
+      };
+      run.advance = n => taping = keep(n);
+      flash.replay = () => {
+        let i = 0;
+        run.advance = async () => {
+          const {q, step, bad, ...ledger} = tape[i++];
+          quantumGolf.device.queue.writeBuffer(run.input.q, 0, q); run.step = step;
+          await null; Object.assign(run, ledger);       // the ledger is heard of later, as in a solve
+          return bad;
+        };
+      };
+    },
   };
 })();`;
