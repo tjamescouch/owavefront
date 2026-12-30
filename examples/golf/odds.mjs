@@ -2,6 +2,8 @@
 // console of the running game (it takes the game over; reload afterwards):
 //
 //   (await import('./odds.mjs')).odds()
+import {DRIFT} from '../solver.mjs';
+
 export async function odds({random = 150, every = 10} = {}) {
   const {run, place, course, measure, game} = window.quantumGolf, {tee, slowest, fastest, steps, cx, cy} = run.meta;
   game.state = 'busy'; game.watching = false;
@@ -10,7 +12,7 @@ export async function odds({random = 150, every = 10} = {}) {
     const a = angle * Math.PI / 180, chance = [];
     place(tee, [speed * Math.cos(a), speed * Math.sin(a)]);
     for (let s = 0; s < steps; s += every) {
-      if (await run.advance(every) > 2e-4) throw new Error('probability drifted');
+      if (await run.advance(every) > DRIFT) throw new Error('probability drifted');
       chance.push(measure(await run.read(run.input.q), run.absorbed, course, 0).chance);
     }
     return chance;

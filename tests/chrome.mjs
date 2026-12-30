@@ -28,6 +28,7 @@ export async function openChrome() {
   const gpu = process.platform === 'linux' ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader',
     '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--no-sandbox'] : [];
   const child = spawn(bin, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + home, '--no-first-run',
+    '--use-mock-keychain', '--password-store=basic',        // never ask for the user's keychain
     '--enable-unsafe-webgpu', ...gpu, 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
   const gone = new Promise(ok => child.once('exit', ok));
   const address = await new Promise((ok, no) => {

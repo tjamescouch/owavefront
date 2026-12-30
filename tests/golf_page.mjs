@@ -29,6 +29,7 @@ globalThis.fake = {
   tables: {cup: [0,0,0, 0,0,0, 0,1,0, 0,0,0], fair: [0,0,0, 0,1,0, 0,1,0, 0,0,0], dV: [1], x: [-6, -2, 2, 6], y: [-3, 0, 3],
     q: [0,0,0, 0,.5,0, 0,.5,0, 0,Math.sqrt(1 - .5 - set.absorbed),0, ...Array(12).fill(0)]}};
 writeFileSync(`${dir}/solver.mjs`, `
+export const DRIFT = 2e-4;
 export const openDevice = async () => ({queue: {submit() {}, writeBuffer() {}, onSubmittedWorkDone: async () => {}}, lost: new Promise(() => {}),
   createCommandEncoder: () => ({finish() {}, copyBufferToBuffer() {}})});
 export const openRun = async () => {

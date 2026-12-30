@@ -3,12 +3,12 @@
 // to putt; click or tap to measure. The page only says when to step and when to look.
 //
 // ?watch: the game plays itself until somebody touches it.
-import {openDevice, openRun} from '../solver.mjs';
+import {DRIFT, openDevice, openRun} from '../solver.mjs';
 import {createField} from './field.mjs';
 import {find, measure, percent, strike, uniform, FULL} from './rules.mjs';
 import {autoplay} from './watch.mjs';
 
-const STEPS_PER_SECOND = 96, DRIFT = 2e-4, SETTLE = .9, NEXT_HOLE = 3.2;
+const STEPS_PER_SECOND = 96, SETTLE = .9, NEXT_HOLE = 3.2;
 const BRIGHT = .4;                               // the chance at which the cup glows its brightest
 const $ = id => document.getElementById(id), began = performance.now();
 const stop = why => { $('stop').textContent = why; $('stop').hidden = false; };
