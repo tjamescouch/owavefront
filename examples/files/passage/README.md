@@ -11,6 +11,14 @@ There is no program of its own here: the example runs the repo's solver,
 [`owave.evolve`](../../../owave.py), which checks the probability ledger at every
 step. Each frame is one call of
 
+```math
+\begin{aligned}
+\mathrm{advance}(\mathit{q0})&=(q_{\mathrm{steps}},\ \mathrm{inside},\ \mathrm{taken}) \\
+q_t&=\mathrm{unitary}\big(\mathrm{damp}(q_{t-1})\big),\qquad t=0,\dots,\mathrm{steps},\qquad q_0=\mathit{q0} \\
+\mathrm{inside}_t&=\mathrm{prob}(q_t),\qquad \mathrm{taken}_t=\mathrm{prob}(q_t)-\mathrm{prob}\big(\mathrm{damp}(q_t)\big)
+\end{aligned}
+```
+
 ```sel
 advance(q0) = (q[steps], inside, taken)
   where q[t: 0..steps] = unitary(damp(q[t-1]))

@@ -16,6 +16,10 @@ There is no program of its own here: the example runs the repo's solver,
 [`owave.py`](../../../owave.py), with `nz = 1` (2D). The flux enters only as a
 gate on the kinetic step in y:
 
+```math
+\mathrm{gate}_{ij}=\begin{cases}1&x_i\gt0\ \text{and}\ y_j\gt0\\ 0&\text{otherwise}\end{cases},\qquad G_c=\cos(2\pi\alpha\,\mathrm{gate}),\qquad G_s=\sin(2\pi\alpha\,\mathrm{gate})
+```
+
 ```sel
 gate[i, j] = (x[i] > 0) * (y[j] > 0) * 1.0
 Gc = cos(2 pi alpha gate)
