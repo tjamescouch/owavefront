@@ -52,9 +52,10 @@ on them: they show motion, not gaps. In the first version the stripes of a full-
 passed a spot more than three times a second, which is a flash. Now the page turns the phase
 of the whole wave as it draws it, which no measurement could ever notice, until the stripes
 drift at half the rate of the slowest putt's, and it plays 72 steps a second in place of 96.
-With reduced motion the stripes stand still and are fainter. The odds are untouched. Dark lanes that lie along
-the motion, behind the two gaps for instance, are different: there the wave through one gap
-cancels the wave through the other, and the ball really is seldom found there.
+With reduced motion the stripes stand still and are fainter. The odds are untouched. Dark
+lanes that lie along the motion, behind the two gaps for instance, are different: there the
+wave through one gap cancels the wave through the other, and the ball really is seldom found
+there.
 
 The draw uses the browser's cryptographic random numbers and nothing else; `rules.mjs`
 is the whole of it.
@@ -120,9 +121,8 @@ flight; nothing in the game uses it.
   caught. `tests/golf.test.mjs` flies the best putt in the built page in headless Chrome: after
   440 steps in float32 the wave is within 1.2 × 10⁻⁵ of SEL's and the chance within 0.001 of a point.
 - **Flashing.** The same file plays the page on a clock of its own and counts, at every
-  spot of 4 × 4 pixels,
-  rises and falls of a tenth of full luminance. Nothing flashes more than three times in a
-  second. Full-speed putts reach one or two, the worst of some 100 putts tried from all over the
+  spot of 4 × 4 pixels, rises and falls of a tenth of full luminance. Nothing flashes more than three times in a
+  second. Full-speed putts reach one or two, the worst of some 70 putts tried from all over the
   course two and a half, and autoplay three. Drawn and clocked as in the first version, a
   full-speed putt into the wall goes past three over some 8,500 pixels, and the test fails.
 - **The grid.** The fastest putt on cells ⅔ the size with half the time step: the chance in the
