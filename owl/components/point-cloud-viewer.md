@@ -37,7 +37,7 @@ depends on:
 - `?run=` in the URL query string always overrides any `run` persisted in browser storage
 - live stepping halts immediately if `|inside + absorbed - 1| > 2e-4` or `NaN` at any step [partial: the ledger is read back asynchronously, so up to `3` batches of `8` steps are already dispatched; the step reported is the last one dispatched, not the one that drifted]
 - step batches exceed neither `64` steps per call nor active run generation boundaries: stale asynchronous readbacks from a reset or destroyed run are discarded
-- `check.html` reports `PASS` only when relative L2 state error against the float64 solver at step `380` is `< 1e-3` and worst-case ledger drift across `720` steps is `< 1e-3` [unclear: the live page halts at `2e-4`, so a run can pass here and stop there; should both use `2e-4`?]
+- `check.html` reports `PASS` only when relative L2 state error against the float64 solver at step `380` is `< 1e-3` and worst-case ledger drift across `720` steps is at most `2e-4`, the same shared constant at which live stepping halts (decided in review) [partial: the page still passes any drift under `1e-3`, and each page has its own number]
 - on an M3 Ultra all four runs pass with state error below `1e-5` and ledger drift below `2e-5`
 - `96` steps per second needs a gpu step of at most `10.4` ms: an M3 Ultra takes `0.4` ms for the 2d runs and `7.7` ms for `full-3d`; a slower gpu plays slower, never with skipped steps
 - 2d runs treat `z` as endless, while `full-3d` has absorbing edges and walls at `z = ±7`: the density along `z` differs by at most `1%` of its peak through step `720`

@@ -18,7 +18,7 @@
 > track `inside + absorbed` at every single time step; raise an immediate drift error if `|inside + absorbed - 1|` reaches `1e-9` in float64 python runs or halt live stepping if it exceeds `2e-4` in float32 webgpu runs.
 
 - verify every physical claim and every example gallery figure against an independent non-`.sel` analytical reference (polar partial waves, exact bessel boundary roots, or closed-form free gaussian evolution)
-- hold browser float32 execution in `check.html` within `1e-3` relative L2 wavefunction error of the float64 `.sel` solution at step `380` and within `1e-3` worst-case ledger drift over `720` steps
+- hold browser float32 execution in `check.html` within `1e-3` relative L2 wavefunction error of the float64 `.sel` solution at step `380` and within `2e-4` worst-case ledger drift over `720` steps, the live halt limit [partial: see [point-cloud-viewer](components/point-cloud-viewer.md)]
 
 ## presentation and serving
 

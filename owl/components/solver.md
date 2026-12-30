@@ -42,7 +42,11 @@ exposes:
 - a run whose grid has fewer than `4.5` cells per packet wavelength is refused by name [not-implemented: any grid is accepted, and the ledger does not notice]
 - the shipped 2d run, with absorbing edges in its `32 x 28` box, agrees with the oracle within `1e-2` at `t = 1.9` on the same ring [not-implemented: it measures `5.2e-3`, but tests compare only edge-free runs with theory]
 - absorbing edges return less than `1e-4` of the probability to `r < 9` at any step up to `720`; by step `680` that remainder outweighs the true wave there
-- a packet that meets an edge head-on returns `6e-4` of its probability at wavenumber `7`, at most `3e-3` for wavenumbers `2` to `9`, and `0.12` at wavenumber `1` [unclear: is the return at slow and fast wavenumbers acceptable, or should edges be held to one bound over a stated range?]
+- decided in review: an `x` or `y` edge returns at most `1e-3` of the probability at every wavenumber normal to it from `3.8` to `8.4` [partial: it holds up to `7.5` but reaches `1.7e-3` at `8.3`, and no test checks it]
+- that range is where shipped packets carry weight: `99%` of the first state has in-plane wavenumber `6.0` to `8.4` (`0.5%` left out at each end of its fourier transform), and a wave leaving the tube meets the nearest edge with at least `0.64` of its wavenumber normal to it
+- outside that range the spec promises nothing: at wavenumber `1` an edge returns about `0.09`
+- decided in review: `full-3d` and the films hold their `z` edges to the same `1e-3` over the wavenumbers their packet carries along `z`, `0` to `0.86` for `99%` of it [not-implemented: a `z` edge returns `0.26` at `0.86` and more below, though only `0.5%` of the probability is absorbed there by step `720`]
+- decided in review: a program whose first state has more than `1%` of its probability outside in-plane wavenumbers `3.8` to `8.4` gets a visible warning [not-implemented: nothing inspects the first state's wavenumbers]
 - the energy, reversal, tube, step, grid and edge figures above are held by tests [not-implemented: they are measured by hand; tests cover the ledger, the oracle comparison at two time steps, fringes, symmetry and the 3d reduction]
 - interference fringes in `4 < x < 9, |y| < 4` shift in phase by `2 * pi * alpha` within `2e-3` turns and preserve unit relative amplitude within `1e-2`
 - a whole flux quantum (`alpha = 1.0`) matches zero flux (`alpha = 0.0`) in behind-tube probability density within `1e-10`
