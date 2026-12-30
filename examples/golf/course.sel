@@ -1,0 +1,21 @@
+-- The hole: the walls, the bank, the cup and the fairway, as tables on setup.sel's grid.
+-- The data are the wall's height Wt and its softness, its x range (w0, w1), the two
+-- gaps' centres (g1, g2) and half width gh, the cup (cx, cy, cr), the bank's height Wb,
+-- its vertex (bx, by), focal length f and flat rim, and the fairway's half sides (fx, fy).
+
+-- the wall across the middle; band and open, which also cut the ball, are in golf.sel
+screen[i, j] = band(x[i], w0, w1) (1 - open(y[j]))
+
+-- the bank is a plateau whose near side is a parabola, flat past its rim. A ball with
+-- less energy than Wb rolls back off it; a faster one goes over.
+side[j] = max(rim, bx - (y[j] - by)^2 / (4 f))
+bank[i, j] = 1 / (1 + exp((side[j] - x[i]) / soft))
+
+wall[i, j] = max(screen[i, j], bank[i, j])
+high[i, j] = max(Wt screen[i, j], Wb bank[i, j])
+Wc = cos(high dt / 2)
+Ws = sin(high dt / 2)
+
+-- where a ball is holed, and where it is still on the fairway: not over the bank
+cup[i, j] = ((x[i] - cx)^2 + (y[j] - cy)^2 <= cr^2) * 1.0
+fair[i, j] = (abs(x[i]) <= fx) * (abs(y[j]) <= fy) * (bank[i, j] < 0.5) * 1.0

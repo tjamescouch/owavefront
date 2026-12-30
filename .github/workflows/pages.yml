@@ -3,9 +3,11 @@ name: pages
 # Builds the GitHub Pages site from this commit and, on main, publishes it:
 #   live/   live.py: the solver compiled to WGSL by sel2metal (native, Linux)
 #   repl/   repl.py: sel2metal's WebAssembly module and the REPL's program
+#   golf/   examples/golf/golf.py: quantum golf, its solver compiled the same way
 #   film/   run.py --solve-only: SEL's full 3D solves, flux 0.5 and flux 0
 # then site.py puts them together with the viewer pages. Pull requests build the
-# site (and keep it as an artifact) but do not publish it.
+# site (and keep it as an artifact) but do not publish it. golf-play plays the built game
+# in a browser, and nothing is published unless it passes.
 #
 # Publishing needs Settings -> Pages -> Source: "GitHub Actions".
 #
@@ -68,6 +70,70 @@ jobs:
           name: live
           path: viewer/live
           retention-days: 7
+
+  golf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: viewer/golf
+          key: golf-${{ env.SEL2METAL_REF }}-${{ hashFiles('sel/**', 'owave.py', 'live.py', 'run.py', 'examples/golf/**', 'requirements.txt') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: BLAS, LAPACK and zlib, for sel2metal on Linux
+        run: sudo apt-get update && sudo apt-get install -y libopenblas-dev liblapack-dev zlib1g-dev
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: sel2metal, pinned
+        run: |
+          git clone https://github.com/tjamescouch/sel2metal.git "$RUNNER_TEMP/sel2metal"
+          git -C "$RUNNER_TEMP/sel2metal" checkout "$SEL2METAL_REF"
+          make -C "$RUNNER_TEMP/sel2metal" -j4 build-portable/sel2metal
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: golf.py
+        run: |
+          pip install -r requirements.txt
+          SEL2METAL="$RUNNER_TEMP/sel2metal/build-portable/sel2metal" python examples/golf/golf.py --build-only
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - id: parts
+        name: the parts of the browser tests
+        run: echo "parts=$(node tests/golf.test.mjs --list)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golf
+          path: viewer/golf
+          retention-days: 7
+
+  # The built game in headless Chrome, against SEL and for flashing. A hosted runner has no
+  # GPU and steps the wave slowly, so each part has a machine of its own.
+  golf-play:
+    name: golf (${{ matrix.part }})
+    needs: golf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.golf.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: golf, path: viewer/golf}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node --test tests/golf.test.mjs
+        env:
+          GOLF_PART: ${{ matrix.part }}
 
   repl:
     runs-on: ubuntu-24.04
@@ -140,11 +206,13 @@ jobs:
 
   site:
     runs-on: ubuntu-24.04
-    needs: [live, repl, film]
+    needs: [live, golf, repl, film]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: live, path: viewer/live}
+      - uses: actions/download-artifact@v4
+        with: {name: golf, path: viewer/golf}
       - uses: actions/download-artifact@v4
         with: {name: repl, path: viewer/repl}
       - uses: actions/download-artifact@v4
@@ -164,7 +232,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: site
+    needs: [site, golf-play]
     runs-on: ubuntu-24.04
     permissions:
       pages: write
