@@ -70,6 +70,21 @@ def test_little_comes_back_near_the_tube(got):
     assert got["left"] < 1e-4
 
 
+def test_z_edges_leave_the_density_along_z_alone():
+    """full-3d stands in for a wave that is free in z: its density along z stays within 1% of
+    the free Gaussian's peak. z is independent of x and y, so any few cells there will do."""
+    p = dict(owave.SOLID, nx=12, ny=12, steps=40)
+    most = 0.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for step, prog, psi, _, _ in owave.evolve(p, 18, coarse=True):
+            z, d = np.asarray(prog["z"]), (np.asarray(psi)**2).sum((0, 1, 2))
+            free = np.exp(-z**2 / (2 * p["sz"]**2 * (1 + (step * p["dt"] / (2 * p["sz"]**2))**2)))
+            most = max(most, np.abs(d / d.sum() * free.sum() - free).max())
+    print(f"density along z off the free one by {most:.2e}")
+    assert most < 1e-2
+
+
 def first_state(**change):
     p = dict(owave.FLAT, **change)
     return p, np.asarray(owave.program(p)["psi0"])

@@ -12,7 +12,7 @@ BAND = (3.8, 8.4)   # the in-plane wavenumbers the absorbing edges are held to
 STRAY = 0.01        # how much of the first state may lie outside them without a warning
 
 BASE = dict(Lx=32.0, Ly=28.0, dt=0.005, steps=20, alpha=0.5,
-            a=1.3, Vt=100.0, soft=0.1, wd=4.0, wz=2.0, eta=11.5,
+            a=1.3, Vt=100.0, soft=0.1, wd=4.0, wz=2.0, eta=11.5, rz=0.87,
             x0=-7.0, k0=7.0, F=16.0, sx=1.2, sy=3.0, sz=1.5)
 FLAT = dict(BASE, nx=192, ny=168, nz=1, Lz=2.0)      # Lz = 2 makes the one z cell 1 thick
 SOLID = dict(BASE, nx=176, ny=154, nz=56, Lz=14.0)
@@ -49,9 +49,10 @@ def outside_band(psi0, params):
 
 
 def program(params, *extra):
-    """setup.sel and schrodinger.sel (and any extra files) as one SEL program."""
+    """setup.sel and schrodinger.sel (and any extra files) as one SEL program.
+    rz, the strength of the z edges as a share of eta, is 1 unless params says otherwise."""
     files = ["setup.sel", "schrodinger.sel", *extra]
-    return sel.Program("\n".join((HERE / "sel" / f).read_text() for f in files), data=params)
+    return sel.Program("\n".join((HERE / "sel" / f).read_text() for f in files), data={"rz": 1.0, **params})
 
 
 def evolve(params, chunks, coarse=False):

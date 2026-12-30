@@ -3,7 +3,7 @@
 --
 -- The data are nx ny nz, Lx Ly Lz (box sides), dt, steps, the
 -- flux alpha (in flux quanta), the tube (a, Vt, soft), the absorber (wd in x and y,
--- wz in z, strength eta), and
+-- wz in z, strength eta, and rz times that in z), and
 -- the packet (x0, k0, F, sx, sy, sz).
 
 x[i: 0..nx-1] = Lx ((i + 1) / (nx + 1) - 0.5)
@@ -40,7 +40,7 @@ Vs = sin(V dt / 2)
 
 -- Absorbing edges in x and y (and z when nz > 1): |psi| is damped by M each step.
 ramp(s, L, w) = max(0, (abs(s) - (L / 2 - w)) / w)
-M[i, j, k] = exp(-eta dt (ramp(x[i], Lx, wd)^2 + ramp(y[j], Ly, wd)^2 + (nz > 1) * ramp(z[k], Lz, wz)^2))
+M[i, j, k] = exp(-eta dt (ramp(x[i], Lx, wd)^2 + ramp(y[j], Ly, wd)^2 + (nz > 1) * rz * ramp(z[k], Lz, wz)^2))
 
 dV = Lx Ly Lz / ((nx + 1) (ny + 1) (nz + 1))
 
