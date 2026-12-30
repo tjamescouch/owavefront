@@ -59,7 +59,7 @@ async function compile() {
   busy = true; go.disabled = true; gpuError = null;
   localStorage.setItem(KEY, src.value);
   try {
-    const c = await compileProgram(src.value, sel, {say: s => show(s + '...')});
+    const c = await compileProgram(src.value, sel, {say: s => show(s + '...'), refuseCoarse: true});
     const r = c.report, s = r.seconds;
     const next = await buildRun(device, c.meta, c.tables, c.sources);
     await device.queue.onSubmittedWorkDone();
@@ -67,7 +67,7 @@ async function compile() {
     const old = run;
     run = next; view.show(run); window.owavefront = run;
     old?.destroy();
-    report = `${c.meta.nx} x ${c.meta.ny} x ${c.meta.nz}, ${c.meta.steps} steps of dt ${c.meta.dt}, then again\n` +
+    report = r.warnings.map(w => `warning: ${w}\n`).join('') + `${c.meta.nx} x ${c.meta.ny} x ${c.meta.nz}, ${c.meta.steps} steps of dt ${c.meta.dt}, then again\n` +
       `tables (float64, in this tab): ${r.tables.join(' ')}: ${(r.numbers / 1e6).toFixed(2)}M numbers in ${s.tables.toFixed(2)} s\n` +
       `step (WGSL, float32 on the GPU): ${r.targets.join(' ')}: ${r.kernels} kernels, compiled in ${s.compile.toFixed(2)} s`;
     show(report);
