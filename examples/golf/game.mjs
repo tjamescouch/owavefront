@@ -5,7 +5,7 @@
 // ?watch: the game plays itself until somebody touches it.
 import {DRIFT, openDevice, openRun} from '../solver.mjs';
 import {createField} from './field.mjs';
-import {find, measure, percent, strike, uniform, FULL} from './rules.mjs';
+import {find, measure, percent, strike, uniform, FULL, PACE} from './rules.mjs';
 import {autoplay} from './watch.mjs';
 
 const STEPS_PER_SECOND = 96, SETTLE = .9, NEXT_HOLE = 3.2;
@@ -41,7 +41,7 @@ function place([x, y], k) {
 // state: 'aim' (the ball lies), 'fly' (the wave moves), 'look' (reading the wave),
 // 'settle' (the wave is gone and the ball is where it was found)
 const game = {state: 'aim', ball: meta.tee, k: null, strokes: [], shown: null, now: 0, holed: false, played: 0, watching: false};
-let owed = 0, last = null, waiting = 0, batch = Promise.resolve(), since = 0, seen = null, dirty = true, drag = null, keys = null;
+let owed = 0, last = null, waiting = 0, batch = Promise.resolve(), since = 0, seen = null, dirty = true, drag = null, keys = null, keyboard = false;
 
 // The chance in the cup as the wave flies, for the cup's glow: the same sum over the cup
 // that measure() makes, done on the GPU after each batch of steps.
@@ -95,11 +95,21 @@ function takeOver(e) {
   return true;
 }
 
+// The angle to turn the drawn phase by. A wave's phase as a whole cannot be measured, so any
+// choice is as true as another. Left alone, the stripes of a full-speed putt pass a spot 3
+// to 4 times a second, which flashes. Here they always drift as slowly as the slowest putt's,
+// and they stand still for somebody who asked for less motion. The phase is counted from
+// the ball, so that aiming does not make them race either.
+function turn(k) {
+  const [x, y] = game.ball, energy = (k[0] ** 2 + k[1] ** 2) / 2, shown = still.matches ? 0 : meta.slowest ** 2 / 2;
+  return ((energy - shown) * run.step * meta.dt - k[0] * x - k[1] * y) % (2 * Math.PI);
+}
+
 // Pointer and keys. The first touch of a flight measures; any other starts a drag.
 const hit = e => view.toCourse(e.clientX, e.clientY);
 hud.addEventListener('pointerdown', e => {
   if (takeOver(e) || !e.isPrimary || e.button) return;
-  keys = null;
+  keys = null; keyboard = false;
   if (game.state === 'fly') return void look();
   if (game.state !== 'aim' || drag) return;
   drag = {from: hit(e), to: hit(e), id: e.pointerId};
@@ -118,10 +128,10 @@ addEventListener('keydown', e => {
   if (takeOver(e) || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('a')) return;
   const turn = {ArrowLeft: 1, ArrowRight: -1}[e.key], push = {ArrowUp: 1, ArrowDown: -1}[e.key], go = e.key === ' ' || e.key === 'Enter';
   if (!turn && !push && !go) return;
-  e.preventDefault();
+  e.preventDefault(); keyboard = true;
   if (go && !e.repeat && game.state === 'fly') return void look();
   if (game.state !== 'aim' || drag) return;
-  keys ??= {angle: Math.atan2(meta.cy - game.ball[1], meta.cx - game.ball[0]), speed: meta.fastest};
+  keys ??= {angle: Math.atan2(meta.cy - game.ball[1], meta.cx - game.ball[0]), speed: PACE};
   if (go) { if (!e.repeat) { const k = keyed(); keys = null; putt(k); } return; }
   keys.angle += (turn ?? 0) * Math.PI / 180;
   keys.speed = Math.max(meta.slowest, Math.min(meta.fastest, keys.speed + (push ?? 0) * .25));
@@ -156,7 +166,7 @@ function frame(now) {
     light = Math.max(0, 1 - since / .4) ** 2;
     if (since > (game.holed ? NEXT_HOLE : SETTLE)) { if (game.holed) tee(); else lie(seen.out ? game.ball : seen.at); }
   } else if (game.state === 'aim') light = Math.min(1, since / .3);
-  draw(view, light);
+  draw(view, light, turn(game.k ?? aim ?? [0, 0]));
   overlay(aim, now / 1000);
 }
 
@@ -201,7 +211,7 @@ function overlay(aim, now) {
     if (aim) pull(aim, 1, game.watching);
     else if (!game.played && !drag && since > 1.2) {                     // nobody has putted yet: show how
       const t = quiet ? .8 : ((since - 1.2) % 3) / 3, go = Math.min(1, t / .6);
-      const far = [meta.cx - game.ball[0], meta.cy - game.ball[1]], speed = meta.slowest + (meta.fastest - meta.slowest) * go;
+      const far = [meta.cx - game.ball[0], meta.cy - game.ball[1]], speed = meta.slowest + (PACE - meta.slowest) * go;
       pull(far.map(v => v / Math.hypot(...far) * speed), t > .75 ? Math.max(0, 1 - (t - .75) * 6) * .6 : .6, true);
     }
     lump(toScreen(game.ball), '#fff');
@@ -222,6 +232,9 @@ function overlay(aim, now) {
     const p = [at[0] + (i % row - (Math.min(row, game.strokes.length) - 1) / 2) * gap, at[1] + 1.7 * s + Math.floor(i / row) * gap];
     if (how === 'out') ring(p, .11 * s, 1.5, '#ff8f70'); else dot(p, .12 * s, how === 'in' ? '#ffd166' : '#fff');
   });
+  const tip = game.state === 'fly' ? `${keyboard ? 'Press space' : 'Tap'} when the cup glows brightest`
+    : keyboard ? 'Arrows aim and set the speed, space putts' : 'Drag back and let go';
+  if (tip !== $('tip').textContent && (game.state === 'fly' || game.state === 'aim')) $('tip').textContent = tip;
   $('auto').hidden = !game.watching;
 }
 

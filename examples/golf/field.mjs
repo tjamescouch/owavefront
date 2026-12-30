@@ -1,7 +1,7 @@
 // Draws the course seen from above: the wave as light, with its wavefronts, and the
 // walls. It reads the solver's own buffers on the GPU and changes nothing.
 const SOURCE = ({nx, ny, Lx, Ly, fx, fy}) => `
-struct U { mid: vec2f, right: vec2f, down: vec2f, light: f32, pad: f32 }
+struct U { mid: vec2f, right: vec2f, down: vec2f, light: f32, turn: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> q: array<f32>;
 @group(0) @binding(2) var<storage, read> wall: array<f32>;
@@ -33,7 +33,7 @@ fn cubic(t: f32) -> vec4f {
   let off = max(abs(w) - vec2f(${fx}, ${fy}), vec2f(0.));
   let fair = exp(-1.6 * length(off));                          // the wave fades from view as it leaves
   let glow = log(1. + 500. * d * u.light) / log(1. + 500. * .28);
-  let crest = .5 + .5 * z.x / max(length(z), 1e-9);
+  let crest = .5 + .5 * (z.x * cos(u.turn) - z.y * sin(u.turn)) / max(length(z), 1e-9);
   let hue = mix(vec3f(.08, .42, .95), vec3f(.75, .97, 1.), smoothstep(.35, 1., glow));
   var c = mix(vec3f(.010, .016, .022), vec3f(.018, .046, .040), step(length(off), 0.));
   let wave = fair * glow * mix(vec3f(.03, .20, .50), 1.15 * hue, crest * crest);
@@ -54,9 +54,10 @@ export function createField(device, canvas, run) {
   const uniform = device.createBuffer({size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
   const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0),
     entries: [uniform, run.input.q, run.input.wall, run.input.bank].map((buffer, binding) => ({binding, resource: {buffer}}))});
-  // view: {mid, right, down} takes a canvas pixel to the course; light dims the wave
-  return (view, light) => {
-    device.queue.writeBuffer(uniform, 0, new Float32Array([...view.mid, ...view.right, ...view.down, light, 0]));
+  // view: {mid, right, down} takes a canvas pixel to the course; light dims the wave; turn
+  // is an angle added to its phase everywhere, which moves the stripes and nothing else
+  return (view, light, turn) => {
+    device.queue.writeBuffer(uniform, 0, new Float32Array([...view.mid, ...view.right, ...view.down, light, turn]));
     const enc = device.createCommandEncoder();
     const pass = enc.beginRenderPass({colorAttachments: [{view: ctx.getCurrentTexture().createView(),
       loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1]}]});

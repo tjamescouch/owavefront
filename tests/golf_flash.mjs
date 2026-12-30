@@ -1,0 +1,58 @@
+// Plays the built game in headless Chrome on a clock of the test's own, one 60th of a
+// second a frame, and counts how often each spot of the screen flashes.
+//
+// A flash is a rise and a fall (or a fall and a rise) of at least 0.1 in relative luminance
+// whose darker end is under 0.8, as in WCAG 2.3.1; more than three in a second is too many.
+
+// Runs in the page before its own scripts: requestAnimationFrame, setTimeout and the clock
+// wait for flash.play().
+export const CLOCK = `(() => {
+  let now = 0, id = 0, frames = [], timers = [];
+  performance.now = () => now;
+  window.requestAnimationFrame = f => { frames.push(f); return ++id; };
+  window.setTimeout = (f, ms = 0) => { timers.push([now + ms, f]); return ++id; };
+  const lin = Float32Array.from({length: 256}, (_, v) => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  const idle = () => window.quantumGolf ? quantumGolf.run.read(quantumGolf.run.input.dV) : new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = ok; c.port2.postMessage(0); });
+  const HELD = 16;                        // so many of a spot's last turns are kept
+  let seen = null, W, H, ink, lo, hi, way, count, when;
+  function look() {
+    const field = document.getElementById('field'), hud = document.getElementById('hud');
+    if (!seen || W !== field.width || H !== field.height) {
+      [W, H] = [field.width, field.height]; ink = new OffscreenCanvas(W, H).getContext('2d', {willReadFrequently: true});
+      [lo, hi, when] = [1, 1, HELD].map(k => new Float32Array(W * H * k)); [way, count] = [new Int8Array(W * H), new Uint16Array(W * H)];
+      lo.fill(2); hi.fill(-1); seen = {most: 0, spots: 0, at: null, bad: new Uint8Array(W * H)};
+    }
+    ink.drawImage(field, 0, 0); ink.drawImage(hud, 0, 0);
+    const d = ink.getImageData(0, 0, W, H).data;
+    for (let i = 0; i < W * H; i++) {
+      const v = .2126 * lin[d[4 * i]] + .7152 * lin[d[4 * i + 1]] + .0722 * lin[d[4 * i + 2]];
+      if (v > hi[i]) hi[i] = v;
+      if (v < lo[i]) lo[i] = v;
+      const up = way[i] <= 0 && v - lo[i] >= .1 && lo[i] < .8, down = way[i] >= 0 && hi[i] - v >= .1 && v < .8;
+      if (!up && !down) continue;
+      way[i] = up ? 1 : -1; if (up) hi[i] = v; else lo[i] = v;
+      when[i * HELD + count[i]++ % HELD] = now;
+      let k = 1;
+      while (k < HELD && k < count[i] && now - when[i * HELD + (count[i] - 1 - k) % HELD] < 1000) k++;
+      if (k > seen.most) { seen.most = k; seen.at = [i % W, Math.floor(i / W), Math.round(now)]; }
+      if (k > 6 && !seen.bad[i]) { seen.bad[i] = 1; seen.spots++; }
+    }
+  }
+  window.flash = {
+    // play so many seconds, or until done() is true; {most: turns of one spot in a second, spots: how many flash too often}
+    async play(seconds, done = () => false) {
+      for (let n = 0; n < 60 * seconds && !done(); n++) {
+        now += 1000 / 60;
+        const due = timers.filter(t => t[0] <= now); timers = timers.filter(t => t[0] > now);
+        for (const [, f] of due) f();
+        await idle();
+        const f = frames; frames = [];
+        for (const g of f) g(now);
+        if (window.quantumGolf) look();
+        await idle();
+      }
+      return seen && {most: seen.most, spots: seen.spots, at: seen.at};
+    },
+    clear() { seen = null; },
+  };
+})();`;

@@ -37,6 +37,7 @@ export function uniform() {
 // A drag of (dx, dy) on the course, from where it began to where it was let go, is a
 // putt the other way: its length sets the speed. Too short a drag is no putt.
 export const FULL = 3.4, LEAST = .35;
+export const PACE = 6;                           // the speed the page shows first: a good one from the tee
 export function strike(dx, dy, {slowest, fastest}) {
   const long = Math.hypot(dx, dy);
   if (!(long >= LEAST)) return null;

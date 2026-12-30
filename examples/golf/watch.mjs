@@ -1,9 +1,9 @@
 // The game playing itself (?watch), for somebody who wants to look on. It has no way in
 // but a player's: it sends the page pointer events, and it sees only where the ball lies
 // and how long the wave has flown. Where a ball is found is as random as for anyone.
-import {FULL, LEAST} from './rules.mjs';
+import {FULL, LEAST, PACE} from './rules.mjs';
 
-const FROM_TEE = -24 * Math.PI / 180, PACE = 6, AT = 440;   // a good putt from the tee, and when to look
+const FROM_TEE = -24 * Math.PI / 180, AT = 440;   // a good putt from the tee, and when to look
 const wait = s => new Promise(r => setTimeout(r, 1000 * s));
 const about = spread => (Math.random() + Math.random() - 1) * spread;
 
