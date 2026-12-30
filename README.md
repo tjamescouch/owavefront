@@ -28,6 +28,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 **[Examples](examples/README.md)**: a small gallery, each picture drawn from a SEL solve
 and checked against an independent answer (partial waves, Bessel functions, a free Gaussian).
 
+**[Quantum golf](https://tjamescouch.github.io/owavefront/golf/)**: one hole, played with the
+wave ([how it works](examples/golf/README.md)).
+
 Drag to orbit, scroll (or pinch) to zoom. **S** opens the settings: which run, live
 solve or film, how many points, brightness. They are kept in the browser, and `?run=`
 in the address wins. Esc or S closes them; nothing else is ever on the screen.
@@ -67,13 +70,13 @@ compares it with SEL's float64 answer, like the other runs.
 
 **The site.** `.github/workflows/pages.yml` builds it on every push to main and
 publishes it to GitHub Pages: it builds sel2metal (pinned commit) natively and as
-WebAssembly, runs `live.py`, `repl.py` and `run.py --solve-only` for both films, then
+WebAssembly, runs `live.py`, `repl.py`, `examples/golf/golf.py` and `run.py --solve-only` for both films, then
 `site.py` puts `viewer/` and their output in `_site/`, with the recorded clip as `film.mp4`. The SEL solves are slow on a
 hosted runner, so each is cached until `sel/`, `owave.py` or its script changes. Pull
 requests build the site without publishing it. To build the same site here:
 
 ```sh
-# after live.py, repl.py and run.py --solve-only (and --flux 0) as above
+# after live.py, repl.py, examples/golf/golf.py --build-only and run.py --solve-only (and --flux 0) as above
 .venv/bin/python site.py          # writes _site/
 ```
 
@@ -86,6 +89,7 @@ requests build the site without publishing it. To build the same site here:
 | `owave.py` | runs the solver, and stops it at the first step where probability drifts |
 | `reference.py` | independent answers (partial waves, the ring's Bessel energies), used by the tests and examples |
 | `examples/` | the gallery: `examples/files/make_images.py` regenerates and checks every picture |
+| `examples/golf/` | a small game: the solver with a golf hole's walls |
 | `run.py`, `viewer/film.html` | export the film and show it |
 | `examples/files/film.mp4`, `film.gif` | the clip at the top: `film.html` recorded in headless Chrome (the site serves the mp4 as `film.mp4`) |
 | `live.py`, `viewer/index.html` | compile the solver for the browser and run it there |

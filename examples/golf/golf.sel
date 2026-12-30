@@ -1,0 +1,28 @@
+-- One putt of quantum golf, compiled to WebGPU together with schrodinger.sel, whose
+-- kinetic step, damping and probability it uses as they are. Only the potential is
+-- new: the walls (Wc, Ws) of course.sel in place of the flux tube.
+
+step(q) = turn(Wc, Ws, kinetic(turn(Wc, Ws, damp(q))))
+next = step(q)
+
+-- the ledger: what is in the box, and what is left of it after the edges
+inside = prob(q)
+kept = prob(damp(q))
+
+-- The putted ball: a normalised Gaussian of width spot at (shot[0], shot[1]) with mean
+-- momentum (shot[2], shot[3]). A ball lying against a wall is only the part of that
+-- Gaussian outside the wall.
+ball[i, j] = (1 - wall[i, j]) exp(-((x[i] - shot[0])^2 + (y[j] - shot[1])^2) / (4 spot^2))
+wavefronts[i, j] = shot[2] x[i] + shot[3] y[j]
+struck[r: 0..1, i: 0..nx-1, j: 0..ny-1, k: 0..nz-1] = ball[i, j] ((1 - r) cos(wavefronts[i, j]) + r sin(wavefronts[i, j]))
+putt = struck / sqrt(prob(struck))
+
+-- `steps` time steps at once, as advance in schrodinger.sel, with the chance at each
+-- one that a measurement finds the ball in the cup, and on the fairway.
+flight(q0) = (q[steps], holed, onfair, inside, taken)
+  where q[t: 0..steps] = step(q[t-1])
+        q[0] = q0
+        holed[t: 0..steps] = dV (+[r, i, j, k] cup[i, j] q[t][r, i, j, k]^2)
+        onfair[t: 0..steps] = dV (+[r, i, j, k] fair[i, j] q[t][r, i, j, k]^2)
+        inside[t: 0..steps] = prob(q[t])
+        taken[t: 0..steps] = prob(q[t]) - prob(damp(q[t]))

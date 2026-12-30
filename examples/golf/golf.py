@@ -1,0 +1,92 @@
+"""Quantum golf: one hole, played with an electron wave in the browser.
+
+    SEL2METAL=/path/to/sel2metal python examples/golf/golf.py    # build, then play
+    python examples/golf/golf.py                                 # play what is built
+    python examples/golf/golf.py --build-only
+
+The build writes viewer/golf/ (as live.py writes viewer/live/): the page, the solver
+compiled to WGSL by sel2metal, and the tables SEL made.
+"""
+import argparse
+import functools
+import json
+import os
+import pathlib
+import shutil
+import sys
+import webbrowser
+
+import numpy as np
+import sel
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent))
+import live
+import owave
+import run as film
+
+OUT = owave.HERE / "viewer" / "golf"
+PAGE = ["index.html", "game.mjs", "field.mjs", "rules.mjs", "watch.mjs", "odds.mjs"]
+SOLVER = [owave.HERE / "sel" / "setup.sel", owave.HERE / "sel" / "schrodinger.sel"]
+COURSE = [HERE / "course.sel", HERE / "golf.sel"]
+
+# The grid and the edges are chosen by measurement (README, "Is it right?"): the cells
+# are fine enough for the fastest putt, and the edges wide enough for the slowest.
+HOLE = dict(owave.FLAT, alpha=0.0, nx=196, ny=147, Lx=28.0, Ly=21.0, dt=0.005, wd=5.0, eta=7.0,
+            Wt=100.0, w0=-1.2, w1=-0.8, g1=-1.15, g2=1.15, gh=0.92,      # the wall and its gaps
+            cx=5.2, cy=1.7, cr=1.15, f=1.6, rim=5.0,                     # the cup and the bank
+            fx=9.0, fy=5.5, spot=0.75)                                   # the fairway, the ball
+TEE = (-5.5, -0.8)
+SLOWEST, FASTEST = 4.0, 9.0
+LONGEST = 800                                   # time steps before the ball is measured anyway
+
+TARGETS = ["next", "inside", "kept", "putt"]
+TABLES = ["Cx", "Sx", "Cy", "Sy", "Cz", "Sz", "Gc", "Gs", "M", "dV",
+          "Wc", "Ws", "wall", "cup", "fair", "x", "y"]
+
+
+def program(p, shot=(*TEE, FASTEST, 0.0)):
+    """The whole game as one SEL program; `flight(putt)` plays the shot."""
+    src = "\n".join(f.read_text() for f in SOLVER + COURSE)
+    return sel.Program(src, data=dict(p, shot=np.array(shot, float),
+                                      q=np.zeros((2, p["nx"], p["ny"], p["nz"]))))
+
+
+def build(sel2metal, out=OUT):
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    prog = program(HOLE)
+    tables = {t: np.asarray(prog[t], float) for t in TABLES}
+    tables |= {"q": np.asarray(prog["putt"], float), "shot": np.array([*TEE, FASTEST, 0.0]),
+               "spot": np.array([HOLE["spot"]])}
+    live.emit(sel2metal, [SOLVER[1], COURSE[1]], TARGETS,
+              tables | {n: np.float64(HOLE[n]) for n in ("nx", "ny", "nz", "spot")}, out)
+    meta = {k: HOLE[k] for k in ("nx", "ny", "nz", "Lx", "Ly", "Lz", "dt", "cx", "cy", "cr", "fx", "fy")}
+    meta |= dict(steps=LONGEST, targets=TARGETS, tables=live.pack(tables, out),
+                 tee=TEE, slowest=SLOWEST, fastest=FASTEST)
+    (out / "meta.json").write_text(json.dumps(meta))
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--build-only", action="store_true")
+    ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--watch", action="store_true", help="the game plays itself")
+    a = ap.parse_args()
+    exe = os.environ.get("SEL2METAL") or shutil.which("sel2metal")
+    if exe:
+        build(exe)
+    elif not (OUT / "meta.json").exists():
+        raise SystemExit("not built yet: set SEL2METAL to a sel2metal binary")
+    for f in PAGE:
+        shutil.copy(HERE / f, OUT / f)
+    if not a.build_only:
+        srv = film.Local(("127.0.0.1", a.port),
+                         functools.partial(film.Quiet, directory=str(OUT.parent)))
+        url = f"http://127.0.0.1:{a.port}/golf/" + ("?watch" if a.watch else "")
+        print(url, "(ctrl-C to stop)", flush=True)
+        if not a.no_open:
+            webbrowser.open(url)
+        srv.serve_forever()
