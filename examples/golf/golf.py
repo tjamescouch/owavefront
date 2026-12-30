@@ -33,18 +33,19 @@ COURSE = [HERE / "course.sel", HERE / "golf.sel"]
 # The grid and the edges are chosen by measurement (README, "Is it right?"): the cells
 # are fine enough for the fastest putt, and the edges start far enough outside the fairway
 # that they take only what would not have come back.
-HOLE = dict(owave.FLAT, alpha=0.0, nx=223, ny=167, Lx=32.0, Ly=24.0, dt=0.005, wd=4.0, eta=7.0,
-            Wt=100.0, w0=-1.2, w1=-0.8, g1=0.25, g2=2.27, gh=0.84,       # the wall and its gaps
-            cx=4.05, cy=-1.15, cr=1.15,                                  # the cup
-            Wb=27.0, bx=5.0, by=-0.5, f=1.45, rim=3.25,                  # the bank behind it
+HOLE = dict(owave.FLAT, alpha=0.0, nx=223, ny=167, Lx=32.0, Ly=24.0, dt=0.005, wd=4.0, eta=11.5,
+            Wt=100.0, w0=-1.2, w1=-0.8, g1=0.05, g2=2.1, gh=0.85,        # the wall and its gaps
+            cx=3.6, cy=-1.15 , cr=1.15,                                  # the cup
+            Wb=26.0, bx=5.2, by=-0.5, f=1.3, rim=2.75,                   # the bank behind it
             fx=9.0, fy=5.5, spot=0.75)                                   # the fairway, the ball
-TEE = (-5.3, 3.0)
+TEE = (-5.1, 3.1)
 SLOWEST, FASTEST = 4.0, 9.0
 LONGEST = 800                                   # time steps before the ball is measured anyway
 
 TARGETS = ["next", "inside", "kept", "putt", "incup"]
+NUMBERS = ["spot", "soft", "w0", "w1", "g1", "g2", "gh"]           # what a new ball is made from
 TABLES = ["Cx", "Sx", "Cy", "Sy", "Cz", "Sz", "Gc", "Gs", "M", "dV",
-          "Wc", "Ws", "wall", "cup", "fair", "x", "y"]
+          "Wc", "Ws", "wall", "bank", "cup", "fair", "x", "y"]
 
 
 def program(p, shot=(*TEE, FASTEST, 0.0)):
@@ -61,9 +62,9 @@ def build(sel2metal, out=OUT):
     prog = program(HOLE)
     tables = {t: np.asarray(prog[t], float) for t in TABLES}
     tables |= {"q": np.asarray(prog["putt"], float), "shot": np.array([*TEE, FASTEST, 0.0]),
-               "spot": np.array([HOLE["spot"]])}
+               **{n: np.array([HOLE[n]]) for n in NUMBERS}}
     live.emit(sel2metal, [SOLVER[1], COURSE[1]], TARGETS,
-              tables | {n: np.float64(HOLE[n]) for n in ("nx", "ny", "nz", "spot")}, out)
+              tables | {n: np.float64(HOLE[n]) for n in ("nx", "ny", "nz", *NUMBERS)}, out)
     meta = {k: HOLE[k] for k in ("nx", "ny", "nz", "Lx", "Ly", "Lz", "dt", "cx", "cy", "cr", "fx", "fy")}
     meta |= dict(steps=LONGEST, targets=TARGETS, tables=live.pack(tables, out),
                  tee=TEE, slowest=SLOWEST, fastest=FASTEST)

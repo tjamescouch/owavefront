@@ -32,7 +32,7 @@ def fly(p, speed, degrees, steps, tee=golf.TEE):
                 inside=np.asarray(inside), lost=lost, course=course)
 
 
-GOOD = (6.0, -22.0, 410)           # speed, degrees and step of the best putt known from the tee
+GOOD = (6.0, -24.0, 440)           # speed, degrees and step of the best putt known from the tee
 
 
 @pytest.fixture(scope="session")
@@ -315,7 +315,7 @@ def test_a_page_that_cheats_is_caught(tmp_path, plant):
 def test_the_first_touch_only_takes_over(tmp_path, touch):
     """Watching, with a shot on the card: one click or any key ends it and clears the card,
     and plays nothing; the next one plays."""
-    before, after, later, played = play(tmp_path, [["sleep", 6], touch, ["wait", 1], ["keydown", dict(key=" ")]], u=0.9, search="?watch")
+    *_, before, after, later, played = play(tmp_path, [["until", "settle"], ["until", "aim"], touch, ["wait", 1], ["keydown", dict(key=" ")]], u=0.9, search="?watch")
     assert before["watching"] and before["auto"] and before["shown"] == 0.25 and before["strokes"] == ["out"]
     for g in (after, later):
         assert g["state"] == "aim" and g["k"] is None and g["played"] == 0
@@ -324,32 +324,30 @@ def test_the_first_touch_only_takes_over(tmp_path, touch):
 
 
 def test_the_first_touch_of_a_flight_does_not_measure(tmp_path):
-    before, after = play(tmp_path, [["sleep", 3.5], ["pointerdown", {}]], search="?watch")
+    before, after = play(tmp_path, [["until", "fly"], ["pointerdown", {}]], search="?watch")
     assert before["state"] == "fly" and before["watching"]
     assert after["state"] == "aim" and after["played"] == 0 and after["shown"] is None
 
 
-# lies near the edges and putts from them: where the edges matter most (README)
-NEAR = []
-OLD = dict(nx=196, ny=147, Lx=28.0, Ly=21.0, wd=5.0)     # edges that began at the fairway's own border
+# Of 480 putts from ten lies near the edges, two that edges like the first ones built for this
+# hole changed most: from where, speed, degrees. The first still has a fifth of its wave in the cup.
+NEAR = [((-8.7, 5.2), 6.0, -30.0), ((0.5, -5.2), 4.0, 180.0)]
+OLD = dict(nx=195, ny=153, Lx=28.0, Ly=22.0, wd=5.0, eta=7.0)     # those began at the fairway's own border
 
 
-def returned(p, tee, putts, steps=800):
+def returned(p, tee, putt, steps=800):
     """How much the edges change the chance in the cup, at the worst moment, against a box
-    twice the size that has none; and the chance itself then."""
-    wide = dict(p, nx=2 * p["nx"] + 1, ny=2 * p["ny"] + 1, Lx=2 * p["Lx"], Ly=2 * p["Ly"], eta=0.0)
-    a, b = (sweep.chances(q, tee, putts, steps, every=10)[0] for q in (p, wide))
-    at = abs(a - b).argmax(1)[:, None]
-    return [np.take_along_axis(v, at, 1)[:, 0] for v in (abs(a - b), b)]
+    with none, too big for anything to come back; and the most that chance ever is."""
+    wide = dict(p, nx=503, ny=391, Lx=72.0, Ly=56.0, eta=0.0)     # the same cells
+    a, b = (sweep.chances(q, tee, [putt], steps, every=10)[0][0] for q in (p, wide))
+    return abs(a - b).max(), b.max()
 
 
-def test_edges_do_not_decide_a_shot():
-    """Slow putts from beside the edges, chosen because edges like the first ones built for
-    this hole move their chances by more than is allowed here."""
-    for tee, degrees in NEAR:
-        putts = [(golf.SLOWEST, d) for d in degrees]
-        off, chance = returned(golf.HOLE, tee, putts)
-        old, _ = returned(dict(golf.HOLE, **OLD), tee, putts)
-        print(f"\nfrom {tee}: changed by the edges {off.max():.5f} (at a chance of {chance[off.argmax()]:.2f}); by the old ones {old.max():.5f}")
-        assert off.max() < 0.001
-        assert old.max() > 0.003
+@pytest.mark.parametrize("tee, speed, degrees", NEAR)
+def test_edges_do_not_decide_a_shot(tee, speed, degrees):
+    off, chance = returned(golf.HOLE, tee, (speed, degrees))
+    old, _ = returned(dict(golf.HOLE, **OLD), tee, (speed, degrees))
+    print(f"\nof a chance that reaches {chance:.3f} the edges change {off:.6f}; edges like the old ones, {old:.6f}")
+    assert chance > 0.03
+    assert off < 0.001
+    assert old > 0.002                              # so this would fail if the edges were as bad

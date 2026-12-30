@@ -3,7 +3,7 @@
 // and how long the wave has flown. Where a ball is found is as random as for anyone.
 import {FULL, LEAST} from './rules.mjs';
 
-const FROM_TEE = .14, AT = 315;                 // a good putt from the tee, in radians, and when to look
+const FROM_TEE = -24 * Math.PI / 180, PACE = 6, AT = 440;   // a good putt from the tee, and when to look
 const wait = s => new Promise(r => setTimeout(r, 1000 * s));
 const about = spread => (Math.random() + Math.random() - 1) * spread;
 
@@ -24,8 +24,8 @@ export async function autoplay(game, run, meta, target, toScreen) {
     // four putts in ten are careless
     const [x, y] = game.ball, dx = meta.cx - x, dy = meta.cy - y, far = Math.hypot(dx, dy), care = Math.random() < .6;
     const teed = x === meta.tee[0] && y === meta.tee[1];
-    const angle = (teed ? FROM_TEE : Math.atan2(dy, dx)) + about(care ? .04 : .7);
-    const speed = far < 3 ? meta.slowest : care ? meta.fastest : meta.slowest + Math.random() * (meta.fastest - meta.slowest);
+    const angle = (teed ? FROM_TEE : Math.atan2(dy, dx)) + about(care ? .05 : .7);
+    const speed = far < 3 ? meta.slowest : care ? PACE : meta.slowest + Math.random() * (meta.fastest - meta.slowest);
     const pull = LEAST + .01 + (FULL - LEAST) * (speed - meta.slowest) / (meta.fastest - meta.slowest);
     const swing = t => toScreen([x - Math.cos(angle) * pull * t, y - Math.sin(angle) * pull * t]);
     send('pointerdown', swing(0));

@@ -6,7 +6,7 @@ check on the solver, never a way to play."""
 import numpy as np
 from scipy import fft
 
-WALL, BANK, SOFT, SPOT = 100.0, 27.0, 0.1, 0.75        # heights, how sharp the walls are, the ball
+WALL, BANK, SOFT, SPOT = 100.0, 26.0, 0.1, 0.75        # heights, how sharp the walls are, the ball
 
 
 def below(a):
@@ -19,9 +19,9 @@ def slab(v, lo, hi):
 
 def hole(X, Y):
     """The potential of the hole, where there is room for a ball, and where the bank is."""
-    gaps = np.maximum(slab(Y, -0.59, 1.09), slab(Y, 1.43, 3.11))
+    gaps = np.maximum(slab(Y, -0.8, 0.9), slab(Y, 1.25, 2.95))
     wall = slab(X, -1.2, -0.8) * (1 - gaps)
-    bank = below(np.maximum(3.25, 5.0 - (Y + 0.5)**2 / 5.8) - X)
+    bank = below(np.maximum(2.75, 5.2 - (Y + 0.5)**2 / 5.2) - X)
     return np.maximum(WALL * wall, BANK * bank), 1 - np.maximum(wall, bank), bank
 
 
@@ -39,7 +39,7 @@ def fly(tee, k, times, size=(56.0, 42.0), cells=(480, 360), dt=0.0025):
     move, half = np.exp(-0.5j * dt * (p[:, None]**2 + q**2)), np.exp(-0.5j * dt * V)
     # how much of each cell is in the cup
     s = (np.arange(8) + 0.5) / 8 - 0.5
-    cup = np.mean([np.hypot(X + a * Lx / nx - 4.05, Y + b * Ly / ny + 1.15) <= 1.15 for a in s for b in s], axis=0)
+    cup = np.mean([np.hypot(X + a * Lx / nx - 3.6, Y + b * Ly / ny + 1.15) <= 1.15 for a in s for b in s], axis=0)
     fair = (abs(X) <= 9) & (abs(Y) <= 5.5) & (bank < 0.5)
     holed, onfair, n = [], [], 0
     for t in times:

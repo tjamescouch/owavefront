@@ -127,4 +127,5 @@ if __name__ == "__main__":
     if a.search:
         p, tee = search(p, tee, a.search, a.seed)
     r = judge(p, tee)
+    print(f"the cup is clear of the walls by {clear(p):.2f}")
     print(show(r), "\nbest at each speed:", r["by_speed"])

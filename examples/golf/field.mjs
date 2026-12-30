@@ -5,6 +5,7 @@ struct U { mid: vec2f, right: vec2f, down: vec2f, light: f32, pad: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> q: array<f32>;
 @group(0) @binding(2) var<storage, read> wall: array<f32>;
+@group(0) @binding(3) var<storage, read> bank: array<f32>;
 const n = vec2i(${nx}, ${ny});
 @vertex fn vs(@builtin(vertex_index) k: u32) -> @builtin(position) vec4f {
   return vec4f(vec2f(f32(k & 1u), f32(k >> 1u)) * 4. - 1., 0., 1.);
@@ -21,10 +22,10 @@ fn cubic(t: f32) -> vec4f {
   let g = (w / vec2f(${Lx}, ${Ly}) + .5) * vec2f(n + 1) - 1.;
   let i = vec2i(floor(g)); let t = g - floor(g);
   let a = cubic(t.x); let b = cubic(t.y);
-  var z = vec2f(0.); var d = 0.; var solid = 0.;
+  var z = vec2f(0.); var d = 0.; var solid = 0.; var low = 0.;
   for (var r = 0; r < 4; r++) { for (var s = 0; s < 4; s++) {
     let c = i + vec2i(r - 1, s - 1); let v = psi(c);
-    z += a[r] * b[s] * v; solid += a[r] * b[s] * wall[at(c)];
+    z += a[r] * b[s] * v; solid += a[r] * b[s] * wall[at(c)]; low += a[r] * b[s] * bank[at(c)];
     if (r > 0 && r < 3 && s > 0 && s < 3) {
       d += dot(v, v) * select(1. - t.x, t.x, r == 2) * select(1. - t.y, t.y, s == 2);
     }
@@ -35,10 +36,14 @@ fn cubic(t: f32) -> vec4f {
   let crest = .5 + .5 * z.x / max(length(z), 1e-9);
   let hue = mix(vec3f(.08, .42, .95), vec3f(.75, .97, 1.), smoothstep(.35, 1., glow));
   var c = mix(vec3f(.010, .016, .022), vec3f(.018, .046, .040), step(length(off), 0.));
-  c += fair * glow * mix(vec3f(.03, .20, .50), 1.15 * hue, crest * crest);
+  let wave = fair * glow * mix(vec3f(.03, .20, .50), 1.15 * hue, crest * crest);
+  c += wave;
   let edge = smoothstep(.25, .5, solid);
-  let face = mix(vec3f(.42, .47, .55), vec3f(.105, .12, .15), smoothstep(.5, .98, solid));
-  return vec4f(mix(c, face * mix(.35, 1., fair), edge), 1.);
+  // the wall is stone; the bank is earth, lower, and a fast wave shows as it goes over
+  let top = mix(vec3f(.105, .12, .15), vec3f(.125, .10, .065), step(.5, low));
+  let rim = mix(vec3f(.42, .47, .55), vec3f(.50, .40, .24), step(.25, low));
+  let face = mix(rim, top, smoothstep(.5, .98, solid));
+  return vec4f(mix(c, face * mix(.35, 1., fair) + .6 * wave, edge), 1.);
 }`;
 
 export function createField(device, canvas, run) {
@@ -48,7 +53,7 @@ export function createField(device, canvas, run) {
   const pipeline = device.createRenderPipeline({layout: 'auto', vertex: {module}, fragment: {module, targets: [{format}]}});
   const uniform = device.createBuffer({size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
   const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0),
-    entries: [uniform, run.input.q, run.input.wall].map((buffer, binding) => ({binding, resource: {buffer}}))});
+    entries: [uniform, run.input.q, run.input.wall, run.input.bank].map((buffer, binding) => ({binding, resource: {buffer}}))});
   // view: {mid, right, down} takes a canvas pixel to the course; light dims the wave
   return (view, light) => {
     device.queue.writeBuffer(uniform, 0, new Float32Array([...view.mid, ...view.right, ...view.down, light, 0]));

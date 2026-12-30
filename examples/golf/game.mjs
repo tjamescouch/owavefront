@@ -201,7 +201,8 @@ function overlay(aim, now) {
     if (aim) pull(aim, 1, game.watching);
     else if (!game.played && !drag && since > 1.2) {                     // nobody has putted yet: show how
       const t = quiet ? .8 : ((since - 1.2) % 3) / 3, go = Math.min(1, t / .6);
-      pull([meta.slowest + (meta.fastest - meta.slowest) * go, 0], t > .75 ? Math.max(0, 1 - (t - .75) * 6) * .6 : .6, true);
+      const far = [meta.cx - game.ball[0], meta.cy - game.ball[1]], speed = meta.slowest + (meta.fastest - meta.slowest) * go;
+      pull(far.map(v => v / Math.hypot(...far) * speed), t > .75 ? Math.max(0, 1 - (t - .75) * 6) * .6 : .6, true);
     }
     lump(toScreen(game.ball), '#fff');
   } else if (game.state === 'settle') {

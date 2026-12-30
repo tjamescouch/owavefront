@@ -46,7 +46,7 @@ await tick(.1);
 const {game} = window.quantumGolf, seen = [];
 for (const [what, ...a] of todo) {
   if (what === 'wait') await tick(a[0]);
-  else if (what === 'sleep') { const end = Date.now() + 1000 * a[0]; while (Date.now() < end) { await tick(); await new Promise(r => setTimeout(r, 5)); } }
+  else if (what === 'until') { const end = Date.now() + 60000; while (game.state !== a[0] && Date.now() < end) { await tick(); await new Promise(r => setTimeout(r, 2)); } }
   else tell(what, {isTrusted: true, ...a[0]});
   await tick(.05);
   seen.push({state: game.state, watching: game.watching, played: game.played, shown: game.shown, now: game.now, strokes: [...game.strokes], k: game.k,

@@ -11,12 +11,18 @@ kept = prob(damp(q))
 -- the chance the ball is in the cup now
 incup = dV (+[r, i, j, k] cup[i, j] q[r, i, j, k]^2)
 
+-- 1 where lo < u < hi, falling over a distance `soft` at each end
+band(u, lo, hi) = 1 / (1 + exp((max(lo - u, u - hi)) / soft))
+-- the gaps in the wall, and the line down its middle
+open(v) = max(band(v, g1 - gh, g1 + gh), band(v, g2 - gh, g2 + gh))
+wm = (w0 + w1) / 2
+
 -- The putted ball: a normalised Gaussian of width spot at (shot[0], shot[1]) with mean
 -- momentum (shot[2], shot[3]). A ball lying against a wall is only the part of that
 -- Gaussian outside the wall. The wall with the gaps has a far side, and the part
 -- of the Gaussian over there is cut away too, unless a straight line from the ball
 -- reaches it through a gap: a new ball starts on the side where it was found.
-beyond[i] = ((x[i] - wm) (shot[0] - wm) < 0) * 1.0
+beyond[i] = ((x[i] - wm) (shot[0] - wm) < -0.000001) * 1.0
 through[i, j] = shot[1] + (y[j] - shot[1]) min(1, abs(wm - shot[0]) / max(abs(x[i] - shot[0]), 0.000001))
 near[i, j] = 1 - beyond[i] (1 - open(through[i, j]))
 ball[i, j] = (1 - wall[i, j]) near[i, j] exp(-((x[i] - shot[0])^2 + (y[j] - shot[1])^2) / (4 spot^2))
