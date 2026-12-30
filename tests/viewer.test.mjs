@@ -110,6 +110,15 @@ test('the live page halts and names the step', async () => {
   await page.close();
 });
 
+test('a ledger that cannot be read stops the run', async () => {
+  const page = await chrome.open(site.url + 'index.html?run=steady', SMALL);
+  await page.until('window.owavefront?.step > 0');
+  await page.run(`GPUBuffer.prototype.mapAsync = () => Promise.reject(new Error('gone'))`);
+  await page.until('window.owavefrontView.stopped');
+  assert.match(page.said[0], /ledger could not be read \(gone\)/);
+  await page.close();
+});
+
 test('drift on the last step before the loop is not lost in the restart', async () => {
   const page = await chrome.open(site.url + 'index.html?run=late', SMALL);
   await page.until('window.owavefrontView?.stopped');

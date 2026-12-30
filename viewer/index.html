@@ -24,6 +24,7 @@ if (s.mode === 'film') await new Promise(() => {});        // on its way to the 
 const device = await openDevice().catch(() => null);
 if (!device) { location.replace('film.html?run=' + s.run); await new Promise(() => {}); }
 device.onuncapturederror = e => console.error(e.error.message);
+device.lost.then(e => console.error('the GPU was lost: ' + e.message));
 const run = await openRun(device, 'live/' + s.run).catch(e => {
   notice(s.run in RUNS ? `The run ${s.run} could not be opened (${e.message}). live.py writes its files.`
     : `There is no run called “${s.run}”. The runs are:`,

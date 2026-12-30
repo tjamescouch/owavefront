@@ -112,6 +112,11 @@ function camera(w, h) {
 }
 
 let owed = 0, last = null, waiting = 0, stopped = false;
+function stop(why) {
+  if (stopped) return;
+  stopped = true;
+  console.error(why); onStop?.(why);
+}
 function frame(now) {
   requestAnimationFrame(frame);
   if (stopped || !run) return;
@@ -129,13 +134,10 @@ function frame(now) {
     was.advance(n).then(() => {
       if (was !== run) return;
       waiting--;
-      if (run.failed && !stopped) {
-        stopped = true;
-        const {step, off} = run.failed;
-        const why = `stopped at step ${step}: inside + absorbed is ${off < Infinity ? 'off 1 by ' + off.toExponential(2) : 'not a number'}`;
-        console.error(why); onStop?.(why);
-      }
-    }, () => { if (was === run) waiting--; });
+      if (!run.failed) return;
+      const {step, off} = run.failed;
+      stop(`stopped at step ${step}: inside + absorbed is ${off < Infinity ? 'off 1 by ' + off.toExponential(2) : 'not a number'}`);
+    }, e => { if (was === run) stop(`stopped: the ledger could not be read (${e.message})`); });
   }
 
   const w = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)), h = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio));

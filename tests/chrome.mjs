@@ -25,7 +25,8 @@ export async function openChrome() {
   if (!bin) throw new Error('no Chrome: set CHROME to its path');
   const home = mkdtempSync(join(tmpdir(), 'owavefront-chrome-'));
   // on Linux there is usually no GPU: SwiftShader is Chrome's own software one
-  const gpu = process.platform === 'linux' ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] : [];
+  const gpu = process.platform === 'linux' ? ['--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader',
+    '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--no-sandbox'] : [];
   const child = spawn(bin, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + home, '--no-first-run',
     '--enable-unsafe-webgpu', ...gpu, 'about:blank'], {stdio: ['ignore', 'ignore', 'pipe']});
   const gone = new Promise(ok => child.once('exit', ok));
