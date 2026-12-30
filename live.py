@@ -26,6 +26,7 @@ CHECK_AT = 380                                  # the step the check page compar
 
 
 def build(name, p, sel2metal, out):
+    owave.check_grid(p)
     prog = owave.program(p)
     tables = {t: np.asarray(prog[t], float) for t in TABLES}
     tables["q"] = np.asarray(prog["psi0"], float)

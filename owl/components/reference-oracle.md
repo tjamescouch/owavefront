@@ -10,7 +10,7 @@ independent grid-free analytical physics solutions and a five-experiment example
 ## capabilities
 
 - evaluate the 2d scattered wavefunction at arbitrary cartesian coordinates and time `t` in polar coordinates by diagonalizing each radial partial-wave hamiltonian without a cartesian grid or discrete time stepping
-- compute the exact lowest radial energy `k^2 / 2` on a hard-walled ring `ra < r < rb` from the first root of `J_nu(k * ra) * Y_nu(k * rb) - J_nu(k * rb) * Y_nu(k * ra)` [partial: only roots in `0.5 <= k <= 3` are searched, which covers wall gaps of about `1.05` to `6.2`; a narrower ring raises an unnamed `IndexError`, and a wider one silently returns a higher level]
+- compute the exact lowest radial energy `k^2 / 2` on a hard-walled ring `ra < r < rb` from the first root of `J_nu(k * ra) * Y_nu(k * rb) - J_nu(k * rb) * Y_nu(k * ra)`, for a ring of any width, and refuse by name what is not a ring or overflows the bessel functions
 - execute all or selected gallery examples, hold every numerical claim against an independent non-solver calculation (partial waves, bessel roots, or closed-form free gaussian evolution), and write each example's `.png` figure
 
 ## interfaces

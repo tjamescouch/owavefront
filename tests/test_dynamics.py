@@ -33,11 +33,13 @@ def against_theory(alpha, dt):
     return np.linalg.norm(psi[m] - ref) / np.linalg.norm(ref), inside, absorbed
 
 
+# The grid is too coarse for the packet, but the same in x and y for both, and the
+# claim is about z.
 def solid_against_flat():
     p = dict(owave.SOLID, nx=96, ny=84, nz=40, eta=0.0)
     n = round(T / p["dt"] / p["steps"])
-    _, _, psi, inside, absorbed = owave.run(p, n)
-    _, _, psi2, _, _ = owave.run(dict(p, nz=1, Lz=2.0), n)
+    _, _, psi, inside, absorbed = owave.run(p, n, coarse=True)
+    _, _, psi2, _, _ = owave.run(dict(p, nz=1, Lz=2.0), n, coarse=True)
     d3 = (np.abs(psi)**2).sum(2) * p["Lz"] / (p["nz"] + 1)
     d2 = np.abs(psi2[..., 0])**2
     return np.abs(d3 - d2).max() / d2.max(), inside, absorbed
@@ -68,7 +70,7 @@ def test_probability_is_conserved(runs):
 def test_drift_stops_the_run(monkeypatch):
     monkeypatch.setattr(owave, "DRIFT", 0.0)
     with pytest.raises(owave.Drift):
-        owave.run(dict(owave.FLAT, nx=32, ny=28), 5)
+        owave.run(dict(owave.FLAT, nx=32, ny=28), 5, coarse=True)
 
 
 def test_against_partial_waves(runs):
@@ -102,7 +104,7 @@ def test_axis_is_dark_at_half_a_quantum(runs):
     x, _, psi = runs[0.5][:3]
     behind = psi[x > 1.8]
     assert np.abs(behind - behind[:, ::-1]).max() < 1e-10
-    row = lambda r: lit(r)[:, lit(r).shape[1] // 2].max()        # half a cell off the axis
+    row = lambda r: (np.abs(r[2])**2)[x > 1.8, r[2].shape[1] // 2].max()        # half a cell off the axis
     print("density half a cell off the axis, half / none:", row(runs[0.5]) / row(runs[0.0]))
     assert row(runs[0.5]) < 0.1 * row(runs[0.0])
 
