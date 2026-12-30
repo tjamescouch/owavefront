@@ -13,6 +13,7 @@
              background: #050a10; color: #dde6ee; font: inherit; line-height: 1.45; tab-size: 2; white-space: pre; }
   #status { padding: 6px 8px; border-top: 1px solid #234; white-space: pre-wrap; max-height: 30vh; overflow: auto; }
   #status.bad { color: #f99; }
+  #status a { color: #7bf; }
   canvas { width: 100%; height: 100vh; display: block; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
 </style>
@@ -27,16 +28,21 @@
 <script type="module">
 // Edit the program, press Run: the page splits it (repl.mjs), computes the tables
 // in float64 and compiles the step to WGSL with sel2metal's WebAssembly module,
-// then steps and draws it on the GPU. The program is kept in this browser.
+// then steps and draws it on the GPU. The program is kept in this browser. S (outside
+// the editor; Esc leaves it) opens the settings.
 import {openDevice, buildRun} from './solver.mjs';
 import {createView} from './view.mjs';
 import {compileProgram, ProgramError} from './repl.mjs';
+import {settings, MAX_POINTS} from './settings.mjs';
 const KEY = 'owavefront-repl-program';
 const $ = s => document.querySelector(s), status = $('#status'), src = $('#src'), go = $('#go');
+let view = null;
+const s = settings('repl', {onChange: s => { if (view) { view.points = s.points; view.brightness = s.brightness; } }});
 const show = (text, bad = false) => { status.textContent = text; status.classList.toggle('bad', bad); };
 
 const device = await openDevice().catch(() => null);
-if (!device) { show('This page needs WebGPU, and this browser has none. The film is at film.html.', true); throw new Error('no WebGPU'); }
+if (!device) { show('This page needs WebGPU, and this browser has none. ', true);
+  const a = document.createElement('a'); a.href = 'film.html'; a.textContent = 'Play the film instead'; status.append(a); throw new Error('no WebGPU'); }
 let gpuError = null;
 device.onuncapturederror = e => { gpuError = e.error.message; console.error(gpuError); show('GPU error: ' + gpuError, true); };
 const sel = await import('./repl/sel2metal.mjs').catch(() => null);
@@ -45,7 +51,7 @@ const film = await (await fetch('repl/program.sel')).text();
 src.value = localStorage.getItem(KEY) ?? film;
 
 let report = '';
-const view = createView(device, $('canvas'), {onStop: why => show(report + '\n' + why, true)});
+view = createView(device, $('canvas'), {points: s.points, capacity: MAX_POINTS, brightness: s.brightness, onStop: why => show(report + '\n' + why, true)});
 let run = null, busy = false;
 
 async function compile() {
@@ -76,6 +82,7 @@ go.onclick = compile;
 $('#reset').onclick = () => { src.value = film; compile(); };
 src.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); compile(); }
+  else if (e.key === 'Escape') go.focus();              // Tab writes spaces here, so Esc is the way out
   else if (e.key === 'Tab') { e.preventDefault(); src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); }
 });
 compile();

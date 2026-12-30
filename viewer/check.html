@@ -4,14 +4,14 @@
 </pre>
 <script type="module">
 // The browser's answer against SEL's float64 one, at the same step.
-import {openDevice, openRun, buildRun} from './solver.mjs';
+import {openDevice, openRun, buildRun, DRIFT} from './solver.mjs';
 import {compileProgram} from './repl.mjs';
 const say = s => { document.querySelector('#o').textContent += s + '\n'; console.log('CHECK ' + s); };
 const device = await openDevice();
 if (!device) say('no WebGPU here');
 else {
   device.onuncapturederror = e => say('GPU error: ' + e.error.message);
-  for (const name of (new URLSearchParams(location.search).get('run') || 'flux-0.5,flux-0,full-3d').split(',')) {
+  for (const name of (new URLSearchParams(location.search).get('run') || 'flux-0.5,flux-0,full-3d').split(',')) try {
     // repl: the program the REPL opens with, compiled in this page as the REPL compiles it
     const run = name === 'repl' ? await openRepl() : await openRun(device, 'live/' + name), {step} = run.meta.check;
     const t0 = performance.now();
@@ -21,9 +21,9 @@ else {
     let d = 0, w = 0;
     for (let i = 0; i < want.length; i++) { d += (got[i] - want[i]) ** 2; w += want[i] ** 2; }
     const err = Math.sqrt(d / w);
-    while (run.step < run.meta.steps) await run.advance(20);
-    say(`${name}: step ${step}, against SEL ${err.toExponential(2)}; ledger off by at most ${run.worst.toExponential(2)} in ${run.step} steps; ${ms.toFixed(2)} ms a step: ${err < 1e-3 && run.worst < 1e-3 ? 'PASS' : 'FAIL'}`);
-  }
+    while (run.step < run.meta.steps && !run.failed) await run.advance(Math.min(20, run.meta.steps - run.step));
+    say(`${name}: step ${step}, against SEL ${err.toExponential(2)}; ledger off by at most ${run.worst.toExponential(2)} ${run.failed ? `at step ${run.failed.step}, where it stopped` : `in ${run.step} steps`}; ${ms.toFixed(2)} ms a step: ${err < 1e-3 && !run.failed && run.worst <= DRIFT ? 'PASS' : 'FAIL'}`);
+  } catch (e) { say(`${name}: ${e.message}: FAIL`); }
 }
 say('done');
 

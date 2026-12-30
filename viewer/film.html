@@ -14,14 +14,16 @@ canvas:active{cursor:grabbing}
 // the inverse distribution of |psi|^2 -- x, then y given x, then z given x and y -- so
 // the cloud is an exact sample of the density at all times, and moves without flicker.
 // S opens the settings (settings.mjs); nothing else is on the screen.
-import {settings, MAX_POINTS} from './settings.mjs';
+import {settings, notice, MAX_POINTS} from './settings.mjs';
 const N = MAX_POINTS, FPS = 24;
 // The films are SEL's full 3D solves (run.py): flux-0.5 and flux-0. ?film= still works.
 const FILMS = {'flux-0.5': 'flux-0.5', 'flux-0': 'flux-0', 'full-3d': 'flux-0.5'};
 const TITLES = {'flux-0.5': 'the film: SEL\'s full 3D solve at half a flux quantum',
   'flux-0': 'the film: SEL\'s full 3D solve with no flux', 'full-3d': 'the same film as flux-0.5: it is a full 3D solve'};
-// site.py lists the films it published; a local run.py has whatever it has solved
+// site.py and run.py list the films that are there
 const have = await fetch('film/films.json').then(r => r.ok ? r.json() : null).catch(() => null);
+for (const f of have ?? []) if (!(f in FILMS)) { FILMS[f] = f; TITLES[f] = `the film: SEL's full 3D solve at ${f.replace('flux-', '')} flux quanta`; }
+const stop = (text, runs) => { notice(text, runs); throw new Error(text); };
 let points = 0, gain = 1;
 const s = settings('film', {titles: TITLES, films: have && Object.keys(FILMS).filter(r => have.includes(FILMS[r])),
   onChange: s => { points = s.points; gain = s.brightness; }});
@@ -30,8 +32,11 @@ const asked = new URLSearchParams(location.search).get('film');
 const film = 'film/' + (asked || FILMS[s.run] || s.run).replace(/[^\w.-]/g, '');
 const canvas = document.querySelector('canvas');
 const gl = canvas.getContext('webgl2', {antialias: false, alpha: false});
-if (!gl) throw new Error('this viewer needs WebGL 2');
-const meta = await (await fetch(film + '/meta.json')).json();
+if (!gl) stop('The film needs WebGL 2, and this browser has none.');
+if (!gl.getExtension('EXT_color_buffer_float')) stop('The film needs to draw in floating point (EXT_color_buffer_float), and this browser cannot.');
+const meta = await fetch(film + '/meta.json').then(r => r.ok ? r.json() : null).catch(() => null);
+if (!meta) stop(`There is no film called “${film.slice(5)}” here. ` + (have?.length ? 'The films are:' : 'run.py solves one.'),
+  (have ?? []).map(f => [f, 'film.html?run=' + f]));
 const [nx, ny, nz] = meta.shape, total = nx * ny * nz;
 
 const VS = `#version 300 es
@@ -84,7 +89,6 @@ const build = (vs, fs) => {
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   return p;
 };
-if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('this viewer needs float render targets');
 gl.getExtension('EXT_float_blend');
 const prog = build(VS, FS), tone = build(TV, TF), light = gl.createFramebuffer();
 let lightTex = null;
@@ -126,7 +130,7 @@ const load = async i => {
   frames[i] = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 };
 (async () => { for (let i = 0; i < meta.frames; i += 6)
-  await Promise.all(Array.from({length: Math.min(6, meta.frames - i)}, (_, j) => load(i + j))); })();
+  await Promise.all(Array.from({length: Math.min(6, meta.frames - i)}, (_, j) => load(i + j))); })().catch(e => stop(`A piece of the film is missing (${e.message}).`));
 
 const X = new Float32Array(nx), Y = new Float32Array(nx * ny), Z = new Float32Array(total);
 const SQ = Float32Array.from({length: 256}, (_, i) => i * i);

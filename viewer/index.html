@@ -15,7 +15,7 @@ canvas:active{cursor:grabbing}
 // S opens the settings (settings.mjs); nothing else is on the screen.
 import {openDevice, openRun} from './solver.mjs';
 import {createView} from './view.mjs';
-import {settings, MAX_POINTS} from './settings.mjs';
+import {settings, notice, RUNS, MAX_POINTS} from './settings.mjs';
 const query = new URLSearchParams(location.search);
 const canvas = document.querySelector('canvas');
 let view = null;
@@ -24,7 +24,12 @@ if (s.mode === 'film') await new Promise(() => {});        // on its way to the 
 const device = await openDevice().catch(() => null);
 if (!device) { location.replace('film.html?run=' + s.run); await new Promise(() => {}); }
 device.onuncapturederror = e => console.error(e.error.message);
-const run = await openRun(device, 'live/' + s.run);
+const run = await openRun(device, 'live/' + s.run).catch(e => {
+  notice(s.run in RUNS ? `The run ${s.run} could not be opened (${e.message}). live.py writes its files.`
+    : `There is no run called “${s.run}”. The runs are:`,
+    s.run in RUNS ? [] : Object.keys(RUNS).map(r => [r, 'index.html?run=' + r]));
+  throw e;
+});
 view = createView(device, canvas, {hold: query.get('step'),   // ?step=n stops there, for checking
   points: s.points, capacity: MAX_POINTS, brightness: s.brightness});
 view.show(run);
