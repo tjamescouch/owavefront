@@ -47,6 +47,9 @@ before(async () => {
 });
 after(async () => { await chrome?.close(); site?.close(); });
 
+// a software GPU takes seconds to draw the usual 400,000 points: 500 do, on a small canvas
+const SMALL = {width: 160, height: 120, before: `let v; Object.defineProperty(window, 'owavefrontView',
+  {get: () => v, set: view => { v = view; v.points = 500; }});`};
 const alert = `document.querySelector('[role=alert]')?.innerText`;
 async function solver(gain, text) {
   const page = await chrome.open(site.url + 'blank.html');
@@ -100,7 +103,7 @@ test('drift under the limit goes on, and a reset clears a failure', async () => 
 });
 
 test('the live page halts and names the step', async () => {
-  const page = await chrome.open(site.url + 'index.html?run=drifts');
+  const page = await chrome.open(site.url + 'index.html?run=drifts', SMALL);
   await page.until('window.owavefrontView?.stopped');
   assert.equal(page.said.length, 1);
   assert.match(page.said[0], new RegExp(`^error: stopped at step ${FAILS}: inside \\+ absorbed is off 1 by 2\\.0\\de-4$`));
@@ -108,14 +111,14 @@ test('the live page halts and names the step', async () => {
 });
 
 test('drift on the last step before the loop is not lost in the restart', async () => {
-  const page = await chrome.open(site.url + 'index.html?run=late');
+  const page = await chrome.open(site.url + 'index.html?run=late', SMALL);
   await page.until('window.owavefrontView?.stopped');
   assert.match(page.said[0], new RegExp(`at step ${FAILS}:`));
   await page.close();
 });
 
 test('the loop runs to its last step, then starts again', async () => {
-  const page = await chrome.open(site.url + 'index.html?run=short');
+  const page = await chrome.open(site.url + 'index.html?run=short', SMALL);
   await page.until('window.owavefront');
   const seen = await page.run(`new Promise(ok => { const run = window.owavefront, reset = run.reset, seen = [];
     run.reset = () => { seen.push(run.step); reset(); if (seen.length === 3) ok(seen); }; })`);
