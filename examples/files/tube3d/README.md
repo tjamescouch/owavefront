@@ -11,6 +11,10 @@ There is no program of its own here: the example runs the repo's solver,
 [`sel/schrodinger.sel`](../../../sel/schrodinger.sel), once with `nz = 24` and
 once with `nz = 1`. The kinetic step along z is one more factor in
 
+```math
+\mathrm{kinetic}(q)=(C_x-iS_x)\,(C_z-iS_z)\,(G_c+iG_s)\,(C_y-iS_y)\,(G_c-iG_s)\,(C_x-iS_x)\;q,\qquad q=\mathrm{Re}\,\psi+i\,\mathrm{Im}\,\psi
+```
+
 ```sel
 kinetic(q) = alongx(Cx, Sx, alongz(Cz, Sz, turn(Gc, -Gs, alongy(Cy, Sy, turn(Gc, Gs, alongx(Cx, Sx, q))))))
 ```
