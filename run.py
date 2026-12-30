@@ -70,6 +70,8 @@ if __name__ == "__main__":
     if not (out / "meta.json").exists():
         solve(a.flux, out)
     if not a.solve_only:
+        films = sorted(m.parent.name for m in out.parent.glob("*/meta.json") if m.parent.suffix != ".part")
+        (out.parent / "films.json").write_text(json.dumps(films))     # for the settings popup, as site.py
         srv = Local(
             ("127.0.0.1", a.port), functools.partial(Quiet, directory=str(owave.HERE / "viewer")))
         url = f"http://127.0.0.1:{a.port}/film.html?film={name}"

@@ -11,6 +11,10 @@
 export const DRAWN = ['nx', 'ny', 'nz', 'Lx', 'Ly', 'Lz', 'dt', 'sz'];
 const STEP = ['next', 'inside', 'kept', 'xsum', 'ysum'];
 
+// As owave.py: fewest grid cells per packet wavelength 2 pi / k0; the in-plane wavenumbers
+// the absorbing edges are held to; how much of psi0 may lie outside them without a warning.
+export const CELLS = 4.5, BAND = [3.8, 8.4], STRAY = .01;
+
 export class ProgramError extends Error {}
 
 // The names that hold the state: q, and every value whose definition uses one.
@@ -60,10 +64,63 @@ export function withoutDefinitions(source, names) {
   return out.join('\n');
 }
 
+// The Fourier transform of re + i im, in place; the length is a power of two.
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len *= 2) {
+    const h = len / 2;
+    for (let k = 0; k < h; k++) {
+      const c = Math.cos(2 * Math.PI * k / len), s = -Math.sin(2 * Math.PI * k / len);
+      for (let i = k; i < n; i += len) {
+        const a = re[i + h] * c - im[i + h] * s, b = re[i + h] * s + im[i + h] * c;
+        re[i + h] = re[i] - a; im[i + h] = im[i] - b; re[i] += a; im[i] += b;
+      }
+    }
+  }
+}
+
+// The share of psi0's probability at in-plane wavenumbers outside BAND: outside_band in owave.py.
+export function outsideBand(psi0, {nx, ny, nz, Lx, Ly}) {
+  const size = n => 2 ** Math.ceil(Math.log2(2 * n)), X = size(nx), Y = size(ny);
+  const wave = (i, n, L, cells) => 2 * Math.PI * (i < n / 2 ? i : i - n) / n * (cells + 1) / L;
+  const kx = Float64Array.from({length: X}, (_, i) => wave(i, X, Lx, nx)), ky = Float64Array.from({length: Y}, (_, j) => wave(j, Y, Ly, ny));
+  const half = nx * ny * nz, column = [new Float64Array(X), new Float64Array(X)];
+  let all = 0, out = 0;
+  for (let z = 0; z < nz; z++) {
+    const rows = [];
+    for (let i = 0; i < nx; i++) {
+      const re = new Float64Array(Y), im = new Float64Array(Y);
+      for (let j = 0; j < ny; j++) { const at = (i * ny + j) * nz + z; re[j] = psi0[at]; im[j] = psi0[half + at]; }
+      fft(re, im);
+      rows.push([re, im]);
+    }
+    for (let j = 0; j < Y; j++) {
+      const [re, im] = column;
+      re.fill(0); im.fill(0);
+      for (let i = 0; i < nx; i++) { re[i] = rows[i][0][j]; im[i] = rows[i][1][j]; }
+      fft(re, im);
+      for (let i = 0; i < X; i++) {
+        const p = re[i] ** 2 + im[i] ** 2, k = Math.hypot(kx[i], ky[j]);
+        all += p;
+        if (k < BAND[0] || k > BAND[1]) out += p;
+      }
+    }
+  }
+  return out / all;
+}
+
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // -> {meta, tables: {name: Float32Array} with q, sources: {target: {code, plan}}, report}
-export async function compileProgram(source, sel, {say = () => {}} = {}) {
+// report.warnings says what may be wrong with the wave. refuseCoarse: a program that defines
+// k0 and has fewer than CELLS cells per wavelength is an error, unless it defines coarse.
+export async function compileProgram(source, sel, {say = () => {}, refuseCoarse = false} = {}) {
   const clock = () => performance.now(), t0 = clock();
   const d = await sel.definitions(source);
   if (!d.ok) throw new ProgramError(d.message);
@@ -74,13 +131,18 @@ export async function compileProgram(source, sel, {say = () => {}} = {}) {
   // nz decides whether there is a zsum to draw, so the numbers come first
   sel.setData({});
   say('reading the grid');
-  const numbers = await evaluate(sel, source, [...DRAWN, ...(defined.has('film') ? ['film'] : [])]);
+  const numbers = await evaluate(sel, source, [...DRAWN, ...['film', 'k0'].filter(n => defined.has(n))]);
   const meta = {};
   for (const [n, v] of Object.entries(numbers)) {
     if (v.values.length !== 1) throw new ProgramError(`${n} must be a number, not a tensor of shape [${v.shape}]`);
     meta[n] = v.values[0];
   }
   meta.steps = meta.film ?? 720;
+  if (refuseCoarse && meta.k0 && !defined.has('coarse')) for (const [n, L] of [['nx', 'Lx'], ['ny', 'Ly']]) {
+    const cells = 2 * Math.PI / Math.abs(meta.k0) * (meta[n] + 1) / meta[L];
+    if (cells < CELLS) throw new ProgramError(`${n} = ${meta[n]} is ${cells.toFixed(2)} cells per packet wavelength (k0 = ${meta.k0}, ${L} = ${meta[L]}), ` +
+      `and the wave needs ${CELLS}; add the line coarse = 1 to run it anyway`);
+  }
   const targets = [...STEP, ...(meta.nz > 1 ? ['zsum'] : [])];
   if (meta.nz > 1 && !defined.has('zsum')) throw new ProgramError('nz > 1, and the page needs zsum, which the program does not define');
 
@@ -94,6 +156,10 @@ export async function compileProgram(source, sel, {say = () => {}} = {}) {
   if (psi0.values.length !== 2 * meta.nx * meta.ny * meta.nz) {
     throw new ProgramError(`psi0 has shape [${psi0.shape}]; the page needs [2, nx, ny, nz] = [2, ${meta.nx}, ${meta.ny}, ${meta.nz}]`);
   }
+
+  const stray = outsideBand(psi0.values, meta), warnings = [];
+  if (stray > STRAY) warnings.push(`${(100 * stray).toFixed(1)}% of the first state has in-plane wavenumbers outside ${BAND[0]} to ${BAND[1]}: ` +
+    'the absorbing edges may send part of it back');
 
   // the step, with the tables and q as its data
   const stepSource = withoutDefinitions(source, new Set([...tables, 'q']));
@@ -114,7 +180,7 @@ export async function compileProgram(source, sel, {say = () => {}} = {}) {
   for (const t of tables) tables32[t] = Float32Array.from(got[t].values);
   const kernels = Object.values(sources).reduce((n, s) => n + s.plan.targets[0].steps.length, 0);
   return {meta, tables: tables32, sources, report: {
-    tables, targets, kernels,
+    tables, targets, kernels, warnings,
     numbers: tables.reduce((n, t) => n + got[t].values.length, 0),
     seconds: {tables: (t2 - t1) / 1000, compile: (t3 - t2) / 1000, total: (t3 - t0) / 1000},
   }};

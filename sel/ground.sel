@@ -5,12 +5,17 @@
 -- A state is R(r) exp(i m theta). The flux enters only as m - alpha, although the
 -- particle is never where the field is; that is the Aharonov-Bohm effect.
 
-R0(v) = \r. (r - ra) (rb - r) v(r)
-dR(v) = \r. '[r] R0(v)(r)
-energy(v, m) = int[r: ra..rb] (0.5 r dR(v)(r)^2 + 0.5 (m - alpha)^2 R0(v)(r)^2 / r)
+--
+-- The radius is measured by its logarithm, r = exp(t), so that a very thin inner wall
+-- (ra << rb), where R bends sharply, is resolved as well as any other.
+ta = log(ra)
+tb = log(rb)
+R0(v) = \t. (t - ta) (tb - t) v(t)
+dR(v) = \t. '[t] R0(v)(t)
+energy(v, m) = int[t: ta..tb] (0.5 dR(v)(t)^2 + 0.5 (m - alpha)^2 R0(v)(t)^2)
 
-still = @[v0: R -> R] energy(v0, 0) st int[r: ra..rb] r R0(v0)(r)^2 = 1
-turning = @[v1: R -> R] energy(v1, 1) st int[r: ra..rb] r R0(v1)(r)^2 = 1
+still = @[v0: R -> R] energy(v0, 0) st int[t: ta..tb] exp(2 t) R0(v0)(t)^2 = 1
+turning = @[v1: R -> R] energy(v1, 1) st int[t: ta..tb] exp(2 t) R0(v1)(t)^2 = 1
 
 still via eigen disc v0: cheb(24)
 turning via eigen disc v1: cheb(24)

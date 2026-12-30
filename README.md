@@ -23,6 +23,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python run.py            # solves the film once (about 3 min on an M3 Ultra), then shows it
 .venv/bin/python run.py --flux 0   # the same packet with no flux
 .venv/bin/pytest -s                # the checks
+node --test tests/viewer.test.mjs  # the pages, in headless Chrome (Node 22 or later)
 ```
 
 **[Examples](examples/README.md)**: a small gallery, each picture drawn from a SEL solve
@@ -33,7 +34,8 @@ wave ([how it works](examples/golf/README.md)).
 
 Drag to orbit, scroll (or pinch) to zoom. **S** opens the settings: which run, live
 solve or film, how many points, brightness. They are kept in the browser, and `?run=`
-in the address wins. Esc or S closes them; nothing else is ever on the screen.
+in the address wins. Esc or S closes them; nothing else is on the screen, unless a run or
+a film cannot be shown: then the page says why.
 
 `run.py` serves the film from your own machine on 127.0.0.1 only. The public site is
 built and published by GitHub Actions (below), not from this machine.
@@ -103,7 +105,7 @@ leaves. The quantity held at 1, at every step, is inside + absorbed.
 
 **What is checked.** The fringe phase is 2πα; a whole flux quantum changes nothing;
 at half a quantum the axis is dark; the 2D wave matches the partial-wave solution;
-3D reduces to 2D for a straight tube; ground-state energies match Bessel functions
+3D reduces to 2D for a straight tube; the shipped run, edges and all, stays within 1% of theory; ground-state energies match Bessel functions
 of order |m − α|.
 
 **Specification.** Product architecture and component contracts live in [`owl/product.md`](owl/product.md) (part of the [omnicompile](https://github.com/tjamescouch/omnicompile) ecosystem).

@@ -5,7 +5,7 @@
 //   view.show(run);        // and again with another run, any time
 //   view.points = n;       // up to capacity; view.brightness = gain (1 = as made)
 export function createView(device, canvas, {hold = null, onStop = null, points: shown = 400000, capacity = shown, brightness = 1} = {}) {
-const N = capacity, STEPS_PER_SECOND = 96, DRIFT = 2e-4;
+const N = capacity, STEPS_PER_SECOND = 96;
 let count = Math.min(shown, N), gain = brightness;
 let run = null, nx, ny, nz, Lx, Ly, Lz, dt, sz, solid, place, placeGroup;
 
@@ -112,27 +112,32 @@ function camera(w, h) {
 }
 
 let owed = 0, last = null, waiting = 0, stopped = false;
+function stop(why) {
+  if (stopped) return;
+  stopped = true;
+  console.error(why); onStop?.(why);
+}
 function frame(now) {
   requestAnimationFrame(frame);
   if (stopped || !run) return;
   if (last !== null) owed += Math.min(.1, (now - last) / 1000) * STEPS_PER_SECOND;
   last = now;
   if (waiting > 2) { owed = Math.min(owed, 8); return; } // the GPU is behind: slow down, not pile up
-  let n = Math.min(Math.floor(owed), 8); owed -= n;
+  let n = Math.min(Math.floor(owed), 8);
+  if (hold === null) n = Math.min(n, run.meta.steps - run.step);
+  owed -= n;
   if (hold !== null) n = Math.min(8, +hold - run.step);
-  else if (run.step + n > run.meta.steps) { run.reset(); n = 0; }
+  else if (run.step >= run.meta.steps && !waiting) { run.reset(); owed = 0; }   // once every step has been judged
   if (n > 0) {
     waiting++;
     const was = run;                                     // a run replaced meanwhile is not this one's business
-    was.advance(n).then(bad => {
+    was.advance(n).then(() => {
       if (was !== run) return;
       waiting--;
-      if (bad > DRIFT) {
-        stopped = true;
-        const why = `stopped by step ${run.step}: inside + absorbed is off 1 by ${bad}`;
-        console.error(why); onStop?.(why);
-      }
-    }, () => { if (was === run) waiting--; });
+      if (!run.failed) return;
+      const {step, off} = run.failed;
+      stop(`stopped at step ${step}: inside + absorbed is ${off < Infinity ? 'off 1 by ' + off.toExponential(2) : 'not a number'}`);
+    }, e => { if (was === run) stop(`stopped: the ledger could not be read (${e.message})`); });
   }
 
   const w = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)), h = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio));
