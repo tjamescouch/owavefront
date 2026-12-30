@@ -22,6 +22,12 @@ export function measure(q, lost, {nx, ny, dV, cup, fair}, u) {
   return {chance: holed / all, onfair: onfair / all, total: all, cell, out, holed: !out && cup[cell] === 1};
 }
 
+// Look at a run's wave as it is now, once every step asked of it (settled) is in its ledger.
+export async function find(run, settled, course, u) {
+  const [q] = await Promise.all([run.read(run.input.q), settled]);
+  return measure(q, run.absorbed, course, u);
+}
+
 // 53 random bits from the browser's cryptographic generator, as a number in [0, 1).
 export function uniform() {
   const [a, b] = crypto.getRandomValues(new Uint32Array(2));

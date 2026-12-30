@@ -31,16 +31,18 @@ SOLVER = [owave.HERE / "sel" / "setup.sel", owave.HERE / "sel" / "schrodinger.se
 COURSE = [HERE / "course.sel", HERE / "golf.sel"]
 
 # The grid and the edges are chosen by measurement (README, "Is it right?"): the cells
-# are fine enough for the fastest putt, and the edges wide enough for the slowest.
-HOLE = dict(owave.FLAT, alpha=0.0, nx=196, ny=147, Lx=28.0, Ly=21.0, dt=0.005, wd=5.0, eta=7.0,
-            Wt=100.0, w0=-1.2, w1=-0.8, g1=-1.15, g2=1.15, gh=0.92,      # the wall and its gaps
-            cx=5.2, cy=1.7, cr=1.15, f=1.6, rim=5.0,                     # the cup and the bank
+# are fine enough for the fastest putt, and the edges start far enough outside the fairway
+# that they take only what would not have come back.
+HOLE = dict(owave.FLAT, alpha=0.0, nx=223, ny=167, Lx=32.0, Ly=24.0, dt=0.005, wd=4.0, eta=7.0,
+            Wt=100.0, w0=-1.2, w1=-0.8, g1=0.25, g2=2.27, gh=0.84,       # the wall and its gaps
+            cx=4.05, cy=-1.15, cr=1.15,                                  # the cup
+            Wb=27.0, bx=5.0, by=-0.5, f=1.45, rim=3.25,                  # the bank behind it
             fx=9.0, fy=5.5, spot=0.75)                                   # the fairway, the ball
-TEE = (-5.5, -0.8)
+TEE = (-5.3, 3.0)
 SLOWEST, FASTEST = 4.0, 9.0
 LONGEST = 800                                   # time steps before the ball is measured anyway
 
-TARGETS = ["next", "inside", "kept", "putt"]
+TARGETS = ["next", "inside", "kept", "putt", "incup"]
 TABLES = ["Cx", "Sx", "Cy", "Sy", "Cz", "Sz", "Gc", "Gs", "M", "dV",
           "Wc", "Ws", "wall", "cup", "fair", "x", "y"]
 
@@ -48,7 +50,7 @@ TABLES = ["Cx", "Sx", "Cy", "Sy", "Cz", "Sz", "Gc", "Gs", "M", "dV",
 def program(p, shot=(*TEE, FASTEST, 0.0)):
     """The whole game as one SEL program; `flight(putt)` plays the shot."""
     src = "\n".join(f.read_text() for f in SOLVER + COURSE)
-    return sel.Program(src, data=dict(p, shot=np.array(shot, float),
+    return sel.Program(src, data=dict({"rz": 1.0}, **p, shot=np.array(shot, float),
                                       q=np.zeros((2, p["nx"], p["ny"], p["nz"]))))
 
 

@@ -1,20 +1,26 @@
--- The hole: the walls, the cup and the fairway, as tables on setup.sel's grid. The
--- data are the wall height Wt and its softness, the wall's x range (w0, w1), the
--- two gaps' centres (g1, g2) and half width gh, the cup (cx, cy, cr), the focal length
--- of the dish behind it (f) and its rim (rim), and the fairway's half sides (fx, fy).
+-- The hole: the walls, the bank, the cup and the fairway, as tables on setup.sel's grid.
+-- The data are the wall's height Wt and its softness, its x range (w0, w1), the two
+-- gaps' centres (g1, g2) and half width gh, the cup (cx, cy, cr), the bank's height Wb,
+-- its vertex (bx, by), focal length f and flat rim, and the fairway's half sides (fx, fy).
 
 -- 1 where lo < u < hi, falling over a distance `soft` at each end
 band(u, lo, hi) = 1 / (1 + exp((max(lo - u, u - hi)) / soft))
 
-gaps[j] = max(band(y[j], g1 - gh, g1 + gh), band(y[j], g2 - gh, g2 + gh))
-screen[i, j] = band(x[i], w0, w1) (1 - gaps[j])
--- the bank behind the cup is a parabola with the cup at its focus, flat past its rim
-bank[j] = max(rim, cx + f - (y[j] - cy)^2 / (4 f))
-dish[i, j] = 1 / (1 + exp((bank[j] - x[i]) / soft))
-wall[i, j] = max(screen[i, j], dish[i, j])
-Wc = cos(Wt wall dt / 2)
-Ws = sin(Wt wall dt / 2)
+-- the wall across the middle, and its gaps
+open(v) = max(band(v, g1 - gh, g1 + gh), band(v, g2 - gh, g2 + gh))
+screen[i, j] = band(x[i], w0, w1) (1 - open(y[j]))
+wm = (w0 + w1) / 2
 
--- where a ball is holed, and where it is still on the fairway
+-- the bank is a plateau whose near side is a parabola, flat past its rim. A ball with
+-- less energy than Wb rolls back off it; a faster one goes over.
+side[j] = max(rim, bx - (y[j] - by)^2 / (4 f))
+bank[i, j] = 1 / (1 + exp((side[j] - x[i]) / soft))
+
+wall[i, j] = max(screen[i, j], bank[i, j])
+high[i, j] = max(Wt screen[i, j], Wb bank[i, j])
+Wc = cos(high dt / 2)
+Ws = sin(high dt / 2)
+
+-- where a ball is holed, and where it is still on the fairway: not over the bank
 cup[i, j] = ((x[i] - cx)^2 + (y[j] - cy)^2 <= cr^2) * 1.0
-fair[i, j] = (abs(x[i]) <= fx) * (abs(y[j]) <= fy) * 1.0
+fair[i, j] = (abs(x[i]) <= fx) * (abs(y[j]) <= fy) * (bank[i, j] < 0.5) * 1.0

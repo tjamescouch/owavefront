@@ -5,10 +5,11 @@
 // ?watch: the game plays itself until somebody touches it.
 import {openDevice, openRun} from '../solver.mjs';
 import {createField} from './field.mjs';
-import {measure, percent, strike, uniform, FULL} from './rules.mjs';
+import {find, measure, percent, strike, uniform, FULL} from './rules.mjs';
 import {autoplay} from './watch.mjs';
 
 const STEPS_PER_SECOND = 96, DRIFT = 2e-4, SETTLE = .9, NEXT_HOLE = 3.2;
+const BRIGHT = .4;                               // the chance at which the cup glows its brightest
 const $ = id => document.getElementById(id), began = performance.now();
 const stop = why => { $('stop').textContent = why; $('stop').hidden = false; };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -39,19 +40,27 @@ function place([x, y], k) {
 
 // state: 'aim' (the ball lies), 'fly' (the wave moves), 'look' (reading the wave),
 // 'settle' (the wave is gone and the ball is where it was found)
-const game = {state: 'aim', ball: meta.tee, k: null, strokes: [], shown: null, holed: false, played: 0, watching: false};
+const game = {state: 'aim', ball: meta.tee, k: null, strokes: [], shown: null, now: 0, holed: false, played: 0, watching: false};
 let owed = 0, last = null, waiting = 0, batch = Promise.resolve(), since = 0, seen = null, dirty = true, drag = null, keys = null;
+
+// The chance in the cup as the wave flies, for the cup's glow: the same sum over the cup
+// that measure() makes, done on the GPU after each batch of steps.
+function glow() {
+  const era = run.era, enc = device.createCommandEncoder();
+  run.encode(enc, 'incup'); device.queue.submit([enc.finish()]);
+  run.read(run.kernels.incup.out).then(([p]) => { if (era === run.era && game.state === 'fly') game.now = p; });
+}
 const enter = state => { game.state = state; since = 0; hud.classList.toggle('flying', state === 'fly'); };
 
 function lie(at) { game.ball = at; game.k = null; dirty = true; enter('aim'); }
 function tee() { game.strokes = []; game.shown = null; game.holed = false; seen = null; lie(meta.tee); }
-function putt(k) { place(game.ball, k); game.k = k; game.shown = null; seen = null; owed = 0; last = null; enter('fly'); }
+function putt(k) { place(game.ball, k); game.k = k; game.shown = null; game.now = 0; seen = null; owed = 0; last = null; enter('fly'); }
 
 async function look() {
   if (game.state !== 'fly') return;
   enter('look');
-  const [q] = await Promise.all([run.read(run.input.q), batch]);     // the wave as it is now, and its ledger
-  const found = measure(q, run.absorbed, course, uniform());
+  const found = await find(run, batch, course, uniform());
+  if (game.state !== 'look') return;                                 // taken over meanwhile
   if (!(Math.abs(found.total - 1) < DRIFT)) return stop(`The wave lost count of its probability (${found.total}). Reload the page.`);
   seen = {...found, step: run.step, at: found.cell < 0 ? null : [xs[Math.floor(found.cell / ny)], ys[found.cell % ny]]};
   game.shown = found.chance; game.holed = found.holed; game.played++;
@@ -64,8 +73,11 @@ async function look() {
 // The course on the screen, turned upright on a tall one. p is a CSS pixel.
 let view;
 function fit() {
-  const w = hud.clientWidth, h = hud.clientHeight, ratio = Math.min(devicePixelRatio, 2), tall = h > w;
-  for (const c of [hud, $('field')]) if (c.width !== Math.round(w * ratio) || c.height !== Math.round(h * ratio)) { c.width = Math.round(w * ratio); c.height = Math.round(h * ratio); }
+  const w = hud.clientWidth, h = hud.clientHeight - $('foot').offsetHeight, ratio = Math.min(devicePixelRatio, 2), tall = h > w;
+  for (const c of [hud, $('field')]) {
+    const [cw, ch] = [c.clientWidth, c.clientHeight].map(v => Math.round(v * ratio));
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  }
   const long = 2 * meta.fx + .6, wide = 2 * meta.fy + .6;
   const s = tall ? Math.min(h / long, w / wide) : Math.min(w / long, h / wide);
   const toCourse = tall ? (x, y) => [-(y - h / 2) / s, -(x - w / 2) / s] : (x, y) => [(x - w / 2) / s, -(y - h / 2) / s];
@@ -74,11 +86,19 @@ function fit() {
   view = {s, ratio, tall, toCourse, toScreen, mid: z, right: tall ? [0, -u] : [u, 0], down: tall ? [-u, 0] : [0, -u]};
 }
 
+// Somebody is here: the game stops playing itself and gives them a hole of their own,
+// from the tee and with nothing on the card. That touch or key does nothing else.
+function takeOver(e) {
+  if (!e.isTrusted || !game.watching) return false;
+  game.watching = false; game.played = 0; drag = keys = null;
+  tee();
+  return true;
+}
+
 // Pointer and keys. The first touch of a flight measures; any other starts a drag.
 const hit = e => view.toCourse(e.clientX, e.clientY);
 hud.addEventListener('pointerdown', e => {
-  if (e.isTrusted && game.watching) { game.watching = false; drag = null; dirty = true; }
-  if (!e.isPrimary || e.button) return;
+  if (takeOver(e) || !e.isPrimary || e.button) return;
   keys = null;
   if (game.state === 'fly') return void look();
   if (game.state !== 'aim' || drag) return;
@@ -95,11 +115,10 @@ hud.addEventListener('pointerup', e => {
 });
 hud.addEventListener('pointercancel', () => { drag = null; dirty = true; });
 addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (takeOver(e) || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('a')) return;
   const turn = {ArrowLeft: 1, ArrowRight: -1}[e.key], push = {ArrowUp: 1, ArrowDown: -1}[e.key], go = e.key === ' ' || e.key === 'Enter';
   if (!turn && !push && !go) return;
   e.preventDefault();
-  if (e.isTrusted && game.watching) { game.watching = false; drag = null; dirty = true; }
   if (go && !e.repeat && game.state === 'fly') return void look();
   if (game.state !== 'aim' || drag) return;
   keys ??= {angle: Math.atan2(meta.cy - game.ball[1], meta.cx - game.ball[0]), speed: meta.fastest};
@@ -121,6 +140,7 @@ function step(dt) {
       waiting--;
       if (bad > DRIFT) stop(`The wave lost count of its probability by step ${run.step}. Reload the page.`);
     });
+    glow();
   }
   if (run.step >= meta.steps || run.absorbed > .95) look();            // too late: measured anyway
 }
@@ -153,8 +173,14 @@ function overlay(aim, now) {
   ink.strokeStyle = out ? '#ff8f70' : '#ffffff30'; ink.lineWidth = out ? 3 : 1.5; ink.setLineDash([2, 8]);
   ink.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)); ink.setLineDash([]);
 
-  // the cup and its flag
+  // the cup, as bright as the chance that the ball is in it now, and its flag
   const hole = toScreen([meta.cx, meta.cy]), r = meta.cr * s, won = game.state === 'settle' && game.holed;
+  const bright = game.state === 'fly' || game.state === 'look' ? Math.min(1, game.now / BRIGHT) : 0;
+  if (bright > .01) {
+    const g = ink.createRadialGradient(...hole, 0, ...hole, 2.2 * r);
+    for (const [at, a] of [[0, .85], [.44, .6], [.47, .35], [1, 0]]) g.addColorStop(at, `rgba(255,209,102,${a * bright})`);
+    dot(hole, 2.2 * r, g);
+  }
   ring(hole, r, won ? 4 : 2.5, '#ffd166');
   if (won && !quiet) ring(hole, r * (1 + 1.2 * (since % 1)), 3 * (1 - since % 1), '#ffd166');
   line(hole, [hole[0], hole[1] - 1.7 * s], 2.5, '#ffd166');
@@ -188,13 +214,14 @@ function overlay(aim, now) {
   // the chance the shot had, and a mark for every stroke, on the bank behind the cup
   const at = view.tall ? toScreen([7.6, -3.1]) : toScreen([7, -3]);
   ink.textAlign = 'center'; ink.textBaseline = 'middle';
-  if (game.shown !== null) { ink.fillStyle = won ? '#ffd166' : '#fff'; ink.font = `600 ${1.5 * s}px system-ui,sans-serif`; ink.fillText(percent(game.shown), ...at); }
+  if (game.shown !== null) { ink.fillStyle = won ? '#ffd166' : '#fff'; ink.font = `600 ${1.5 * s}px system-ui,sans-serif`; ink.fillText(percent(game.shown), ...at);
+    ink.fillStyle = '#ffffffc0'; ink.font = `${Math.max(12, .42 * s)}px system-ui,sans-serif`; ink.fillText('chance in the cup', at[0], at[1] + s); }
   const row = 8, gap = .42 * s;
   game.strokes.forEach((how, i) => {
-    const p = [at[0] + (i % row - (Math.min(row, game.strokes.length) - 1) / 2) * gap, at[1] + 1.15 * s + Math.floor(i / row) * gap];
+    const p = [at[0] + (i % row - (Math.min(row, game.strokes.length) - 1) / 2) * gap, at[1] + 1.7 * s + Math.floor(i / row) * gap];
     if (how === 'out') ring(p, .11 * s, 1.5, '#ff8f70'); else dot(p, .12 * s, how === 'in' ? '#ffd166' : '#fff');
   });
-  if (game.watching) { ink.textAlign = 'left'; ink.fillStyle = '#ffffffa0'; ink.font = '14px system-ui,sans-serif'; ink.fillText('autoplay', 14, H - 16); }
+  $('auto').hidden = !game.watching;
 }
 
 window.quantumGolf = {run, game, course, place, measure, started: null, look};   // for the console and the checks

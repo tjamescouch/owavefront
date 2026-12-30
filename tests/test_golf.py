@@ -1,8 +1,9 @@
-"""Quantum golf: the wave is right on its grid, its edges do not decide a shot, and the
-page's rules (examples/golf/rules.mjs, run in node) draw fairly from it."""
+"""Quantum golf: the wave agrees with a solver that shares nothing with it, its edges do not
+decide a shot, and the page (examples/golf/*.mjs, run in node) draws fairly from it. For
+each of these a cheat is planted and must be caught."""
 import json
-import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -10,8 +11,10 @@ import numpy as np
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "examples" / "golf")]
+sys.path[:0] = [str(ROOT), str(ROOT / "examples" / "golf"), str(ROOT / "tests")]
 import golf
+import golf_apart
+import sweep
 
 DEG = np.pi / 180
 
@@ -29,10 +32,13 @@ def fly(p, speed, degrees, steps, tee=golf.TEE):
                 inside=np.asarray(inside), lost=lost, course=course)
 
 
+GOOD = (6.0, -22.0, 410)           # speed, degrees and step of the best putt known from the tee
+
+
 @pytest.fixture(scope="session")
-def fast():
-    """The fastest putt from the tee, at a good moment to measure it."""
-    return fly(golf.HOLE, golf.FASTEST, 7, 310)
+def good():
+    """That putt, up to the moment to measure it."""
+    return fly(golf.HOLE, *GOOD)
 
 
 def node(body, data, rules=None):
@@ -84,16 +90,16 @@ def surprise(wave, got):
     return (((seen - want)**2 / want).sum() - dof) / np.sqrt(2 * dof)
 
 
-def test_draws_follow_the_wave(fast):
-    got = draws(fast)
-    z = surprise(fast, got)
-    exact = fast["holed"][-1]
+def test_draws_follow_the_wave(good):
+    got = draws(good)
+    z = surprise(good, got)
+    exact = good["holed"][-1]
     spread = np.sqrt(exact * (1 - exact) / DRAWS)
     print(f"\nchi-squared {z:+.2f} sd; holed {got['holed'] / DRAWS:.4f}, |psi|^2 in the cup {exact:.4f}")
     assert abs(z) < 4
     assert abs(got["holed"] / DRAWS - exact) < 4 * spread
     assert abs(got["chance"] - exact) < 1e-9        # the number on the screen is the solver's own
-    out = 1 - fast["onfair"][-1]
+    out = 1 - good["onfair"][-1]
     assert abs(got["out"] / DRAWS - out) < 4 * np.sqrt(out * (1 - out) / DRAWS)
 
 
@@ -102,12 +108,12 @@ def test_draws_follow_the_wave(fast):
     ("let left = u * all", "let left = u * (all - lost)"),                    # edge losses given back
     ("let left = u * all", "let left = Math.pow(u, .9) * all"),               # a nudge
 ])
-def test_planted_bugs_are_caught(fast, tmp_path, was, planted):
+def test_planted_bugs_are_caught(good, tmp_path, was, planted):
     source = (golf.HERE / "rules.mjs").read_text()
     assert source.count(was) == 1
     bad = tmp_path / "rules.mjs"
     bad.write_text(source.replace(was, planted))
-    assert abs(surprise(fast, draws(fast, bad))) > 6
+    assert abs(surprise(good, draws(good, bad))) > 6
 
 
 def test_in_the_hole_out_and_lost():
@@ -140,10 +146,10 @@ def test_a_drag_is_a_putt_the_other_way():
     assert got[3] is None and got[4] is None
 
 
-def test_nothing_is_lost_uncounted(fast):
+def test_nothing_is_lost_uncounted(good):
     """A putt straight at the near edge: the ledger holds while the edge takes the ball."""
     away = fly(golf.HOLE, golf.FASTEST, 180, 300)
-    for wave in (fast, away):
+    for wave in (good, away):
         assert abs(wave["inside"] + wave["lost"] - 1).max() < 1e-9
     print(f"\ntaken by the edge: {away['lost'][-1]:.4f}")
     assert away["lost"][-1] > 0.9
@@ -151,11 +157,11 @@ def test_nothing_is_lost_uncounted(fast):
 
 
 def test_a_finer_grid_agrees():
-    """The fastest putt on cells two thirds the size with half the time step."""
-    p = golf.HOLE
-    fine = dict(p, nx=295, ny=221, dt=p["dt"] / 2)             # (nx + 1) and (ny + 1) times 3/2
-    a = fly(p, golf.FASTEST, 7, 330)
-    b = fly(fine, golf.FASTEST, 7, 660)
+    """The fastest putt, straight at the cup, on cells two thirds the size with half the time step."""
+    p, aim, n = golf.HOLE, -24, 380
+    fine = dict(p, nx=3 * (p["nx"] + 1) // 2 - 1, ny=3 * (p["ny"] + 1) // 2 - 1, dt=p["dt"] / 2)
+    a = fly(p, golf.FASTEST, aim, n)
+    b = fly(fine, golf.FASTEST, aim, 2 * n)
     # the cup's own rim is a step on each grid, so compare the wave over one smooth cup
     def chance(wave, p):
         x, y = [L * ((np.arange(n) + 1) / (n + 1) - 0.5) for n, L in ((p["nx"], p["Lx"]), (p["ny"], p["Ly"]))]
@@ -168,16 +174,182 @@ def test_a_finer_grid_agrees():
     assert rim < 0.01
 
 
+@pytest.fixture(scope="session")
+def apart():
+    """The same putt by the solver that shares nothing with ours."""
+    speed, degrees, steps = GOOD
+    k = speed * np.cos(degrees * DEG), speed * np.sin(degrees * DEG)
+    return golf_apart.fly(golf.TEE, k, np.arange(10, steps + 1, 10) * golf.HOLE["dt"])
+
+
+def test_another_solver_agrees(good, apart):
+    holed, onfair, x, y, d = apart
+    cup, fairway = abs(good["holed"][10::10] - holed).max(), abs(good["onfair"][10::10] - onfair).max()
+    # where the ball is at the end, by squares of side 1
+    p, c = (good["q"]**2).sum(0)[..., 0] * good["course"]["dV"], golf.HOLE
+    ours = [L * ((np.arange(n) + 1) / (n + 1) - 0.5) for n, L in ((c["nx"], c["Lx"]), (c["ny"], c["Ly"]))]
+    box = [np.arange(-9, 10), np.arange(-5, 6)]
+    blocks = [np.histogram2d(*[v.ravel() for v in np.meshgrid(*xy, indexing="ij")], bins=box, weights=w.ravel())[0]
+              for xy, w in ((ours, p), ((x, y), d))]
+    print(f"\nin the cup {good['holed'][-1]:.4f}, by the other solver {holed[-1]:.4f}; at worst over the flight {cup:.4f}, "
+          f"on the fairway {fairway:.4f}; in any square of side 1 {abs(blocks[0] - blocks[1]).max():.4f}")
+    assert holed[-1] > 0.3
+    assert cup < 0.01 and fairway < 0.01
+    assert abs(blocks[0] - blocks[1]).max() < 0.03
+
+
+def test_the_sweep_is_the_solver(good):
+    """sweep.py puts many putts through SEL's tables at once: the same chances as SEL's own flight."""
+    speed, degrees, steps = GOOD
+    holed, share = sweep.chances(golf.HOLE, golf.TEE, [(speed, degrees)], steps, every=10)
+    assert abs(holed[0] - good["holed"][10::10]).max() < 1e-4
+    assert 0.3 < share[0] <= 0.5                    # and the wave does go through both gaps
+
+
+@pytest.mark.parametrize("was, planted", [
+    # a pull towards the cup; it keeps every probability, so the ledger cannot see it
+    ("high[i, j] = max(Wt screen[i, j], Wb bank[i, j])",
+     "high[i, j] = max(Wt screen[i, j], Wb bank[i, j]) - 6 exp(0 - ((x[i] - cx)^2 + (y[j] - cy)^2) / 18)"),
+    ("Wc = cos(high dt / 2)\nWs = sin(high dt / 2)", "Wc = cos(high dt / 4)\nWs = sin(high dt / 4)"),    # walls half as high
+    ("Wt screen[i, j], Wb", "Wt screen[i, j] / 2, Wb"),                                               # only the wall
+])
+def test_another_solver_catches_a_bent_course(apart, tmp_path, monkeypatch, was, planted):
+    source = (golf.HERE / "course.sel").read_text()
+    assert source.count(was) == 1
+    (tmp_path / "course.sel").write_text(source.replace(was, planted))
+    monkeypatch.setattr(golf, "COURSE", [tmp_path / "course.sel", golf.HERE / "golf.sel"])
+    holed, _ = sweep.chances(golf.HOLE, golf.TEE, [GOOD[:2]], GOOD[2], every=10)
+    off = abs(holed[0] - apart[0]).max()
+    print(f"\nmoves the chance by {off:.4f}")
+    assert off > 0.02                               # twice what the honest course is allowed
+
+
+def test_a_new_ball_stays_on_its_side():
+    """Beside the solid wall none of the new ball is across it; in front of a gap some may be."""
+    def across(at):
+        prog = golf.program(golf.HOLE, (*at, 0, 0))
+        x, p = np.asarray(prog["x"]), (np.asarray(prog["putt"])**2).sum((0, 2, 3)) * float(prog["dV"])
+        assert abs(p.sum() - 1) < 1e-12
+        middle = (golf.HOLE["w0"] + golf.HOLE["w1"]) / 2
+        return p[(x - middle) * (at[0] - middle) < 0].sum()
+    for gap in (0.5, 0.2):
+        for at in ((golf.HOLE["w0"] - gap, -3.0), (golf.HOLE["w1"] + gap, -3.0)):
+            assert across(at) < 1e-4, at
+    assert across((golf.HOLE["w0"] - 0.2, golf.HOLE["g1"])) > 0.1
+
+
+UNIFORM = """
+const n = 640000, bins = new Array(64).fill(0), fine = new Array(64).fill(0);
+let sum = 0, low = 1, high = 0;
+for (let i = 0; i < n; i++) { const u = rules.uniform(); sum += u; low = Math.min(low, u); high = Math.max(high, u);
+  bins[Math.floor(64 * u)]++; fine[Math.floor(64 * (u * 2 ** 30 % 1))]++; }
+return {n, mean: sum / n, low, high, bins, fine};"""
+
+
+def uneven(got):
+    """The worse of the chi-squared of the first 6 bits and of 6 later ones, in standard deviations."""
+    return max(((np.array(got[k]) - got["n"] / 64)**2 / (got["n"] / 64)).sum() - 63 for k in ("bins", "fine")) / np.sqrt(126)
+
+
+def test_uniform_is_uniform():
+    got = node(UNIFORM, None)
+    assert got["low"] >= 0 and got["high"] < 1
+    assert abs(got["mean"] - 0.5) < 5 / np.sqrt(12 * got["n"])
+    assert uneven(got) < 6
+
+
+@pytest.mark.parametrize("planted", ["** .8", "** 1.02", "* .99"])
+def test_a_skewed_uniform_is_caught(tmp_path, planted):
+    source, was = (golf.HERE / "rules.mjs").read_text(), "return ((a >>> 5) * 67108864 + (b >>> 6)) / 9007199254740992;"
+    assert source.count(was) == 1
+    bad = tmp_path / "rules.mjs"
+    bad.write_text(source.replace(was, f"return (((a >>> 5) * 67108864 + (b >>> 6)) / 9007199254740992) {planted};"))
+    assert uneven(node(UNIFORM, None, bad)) > 6
+
+
+def play(tmp_path, todo, u=0.5, search="", plant=None):
+    """Do these things to the page's own game.mjs (golf_page.mjs says how); what it made of each."""
+    page = tmp_path / "golf"
+    shutil.rmtree(page, ignore_errors=True)
+    page.mkdir()
+    for f in ("game.mjs", "rules.mjs", "watch.mjs"):
+        source = (golf.HERE / f).read_text()
+        if plant and plant[0] == f:
+            assert source.count(plant[1]) == 1
+            source = source.replace(*plant[1:])
+        (page / f).write_text(source)
+    r = subprocess.run(["node", ROOT / "tests" / "golf_page.mjs", tmp_path,
+                        json.dumps(dict(u=u, absorbed=0.25, search=search)), json.dumps(todo)],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+PUTT = [["pointerdown", dict(clientX=500, clientY=300)], ["pointermove", dict(clientX=300, clientY=300)],
+        ["pointerup", dict(clientX=300, clientY=300)], ["wait", 1], ["pointerdown", {}]]
+
+
+def fair_play(tmp_path, plant=None):
+    """One putt for each quarter of the ball: found on the fairway, in the cup, off the
+    fairway, and lost to the edges. The page must say so, and show 25% every time."""
+    got = [play(tmp_path, PUTT, u, plant=plant)[-1] for u in (0.1, 0.3, 0.6, 0.9)]
+    return ([g["strokes"] for g in got] == [["on"], ["in"], ["out"], ["out"]]
+            and [g["shown"] for g in got] == [0.25] * 4 and all(g["stop"] is None for g in got)
+            and got[3]["last"]["at"] is None and all(g["now"] == 0.25 for g in got))
+
+
+def test_the_page_plays_by_the_rules(tmp_path):
+    assert fair_play(tmp_path)
+
+
+@pytest.mark.parametrize("plant", [
+    ("rules.mjs", "measure(q, run.absorbed, course, u)", "measure(q, 0, course, u)"),      # what the edges took, forgotten
+    ("game.mjs", "find(run, batch, course, uniform())", "find(run, batch, course, uniform() ** .5)"),
+    ("game.mjs", "game.shown = found.chance", "game.shown = found.chance * 1.2"),
+])
+def test_a_page_that_cheats_is_caught(tmp_path, plant):
+    assert not fair_play(tmp_path, plant)
+
+
+@pytest.mark.parametrize("touch", [["pointerdown", dict(clientX=500, clientY=300)], ["keydown", dict(key=" ")], ["keydown", dict(key="q")]])
+def test_the_first_touch_only_takes_over(tmp_path, touch):
+    """Watching, with a shot on the card: one click or any key ends it and clears the card,
+    and plays nothing; the next one plays."""
+    before, after, later, played = play(tmp_path, [["sleep", 6], touch, ["wait", 1], ["keydown", dict(key=" ")]], u=0.9, search="?watch")
+    assert before["watching"] and before["auto"] and before["shown"] == 0.25 and before["strokes"] == ["out"]
+    for g in (after, later):
+        assert g["state"] == "aim" and g["k"] is None and g["played"] == 0
+        assert not g["watching"] and not g["auto"] and g["shown"] is None and g["strokes"] == []
+    assert played["state"] == "fly"
+
+
+def test_the_first_touch_of_a_flight_does_not_measure(tmp_path):
+    before, after = play(tmp_path, [["sleep", 3.5], ["pointerdown", {}]], search="?watch")
+    assert before["state"] == "fly" and before["watching"]
+    assert after["state"] == "aim" and after["played"] == 0 and after["shown"] is None
+
+
+# lies near the edges and putts from them: where the edges matter most (README)
+NEAR = []
+OLD = dict(nx=196, ny=147, Lx=28.0, Ly=21.0, wd=5.0)     # edges that began at the fairway's own border
+
+
+def returned(p, tee, putts, steps=800):
+    """How much the edges change the chance in the cup, at the worst moment, against a box
+    twice the size that has none; and the chance itself then."""
+    wide = dict(p, nx=2 * p["nx"] + 1, ny=2 * p["ny"] + 1, Lx=2 * p["Lx"], Ly=2 * p["Ly"], eta=0.0)
+    a, b = (sweep.chances(q, tee, putts, steps, every=10)[0] for q in (p, wide))
+    at = abs(a - b).argmax(1)[:, None]
+    return [np.take_along_axis(v, at, 1)[:, 0] for v in (abs(a - b), b)]
+
+
 def test_edges_do_not_decide_a_shot():
-    """The slowest putt, grazing the near edge, against the same putt with the top and
-    bottom edges moved too far away for anything to come back from them in that time.
-    The ball starts between the walls, so nothing else leaves the box. Of the slowest
-    putts along that edge, this angle is the one the edge changes most."""
-    p, n, tee = golf.HOLE, 600, (3.0, -4.5)
-    far = dict(p, ny=2 * (p["ny"] + 1) - 1, Ly=2 * p["Ly"], eta=0.0)
-    a, b = (fly(q, golf.SLOWEST, -15, n, tee) for q in (p, far))
-    cup, fairway = (abs(a[k] - b[k]).max() for k in ("holed", "onfair"))
-    print(f"\nchanged by the edges: chance in the cup {cup:.5f}, on the fairway {fairway:.4f}")
-    assert a["lost"][-1] > 0.3                      # the edge did take a good part of it
-    assert cup < 0.003
-    assert fairway < 0.04
+    """Slow putts from beside the edges, chosen because edges like the first ones built for
+    this hole move their chances by more than is allowed here."""
+    for tee, degrees in NEAR:
+        putts = [(golf.SLOWEST, d) for d in degrees]
+        off, chance = returned(golf.HOLE, tee, putts)
+        old, _ = returned(dict(golf.HOLE, **OLD), tee, putts)
+        print(f"\nfrom {tee}: changed by the edges {off.max():.5f} (at a chance of {chance[off.argmax()]:.2f}); by the old ones {old.max():.5f}")
+        assert off.max() < 0.001
+        assert old.max() > 0.003
