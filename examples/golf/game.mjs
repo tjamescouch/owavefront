@@ -8,7 +8,7 @@ import {createField} from './field.mjs';
 import {find, measure, percent, strike, uniform, FULL, PACE} from './rules.mjs';
 import {autoplay} from './watch.mjs';
 
-const STEPS_PER_SECOND = 96, SETTLE = .9, NEXT_HOLE = 3.2;
+const STEPS_PER_SECOND = 72, SETTLE = .9, NEXT_HOLE = 3.2;
 const BRIGHT = .4;                               // the chance at which the cup glows its brightest
 const $ = id => document.getElementById(id), began = performance.now();
 const stop = why => { $('stop').textContent = why; $('stop').hidden = false; };
@@ -97,11 +97,11 @@ function takeOver(e) {
 
 // The angle to turn the drawn phase by. A wave's phase as a whole cannot be measured, so any
 // choice is as true as another. Left alone, the stripes of a full-speed putt pass a spot 3
-// to 4 times a second, which flashes. Here they always drift as slowly as the slowest putt's,
+// to 4 times a second, which flashes. Here every putt's drift at half the rate of the slowest's,
 // and they stand still for somebody who asked for less motion. The phase is counted from
 // the ball, so that aiming does not make them race either.
 function turn(k) {
-  const [x, y] = game.ball, energy = (k[0] ** 2 + k[1] ** 2) / 2, shown = still.matches ? 0 : meta.slowest ** 2 / 2;
+  const [x, y] = game.ball, energy = (k[0] ** 2 + k[1] ** 2) / 2, shown = still.matches ? 0 : meta.slowest ** 2 / 4;
   return ((energy - shown) * run.step * meta.dt - k[0] * x - k[1] * y) % (2 * Math.PI);
 }
 
@@ -110,7 +110,7 @@ function turn(k) {
 let stripes = 1, aimed = '', held = 1;
 function fade(k, dt) {
   const now = String(k); held = now === aimed || game.state !== 'aim' ? held + dt : 0; aimed = now;
-  const full = still.matches ? .4 : .85, to = held < .2 ? 0 : full;
+  const full = still.matches ? .4 : .7, to = held < .2 ? 0 : full;
   stripes = to < stripes ? Math.max(to, stripes - 5 * dt) : Math.min(to, stripes + 2 * dt);
   return stripes;
 }
@@ -228,9 +228,6 @@ function overlay(aim, now) {
     lump(toScreen(game.ball), '#fff');
   } else if (game.state === 'settle') {
     if (seen.at) { const p = toScreen(seen.at), g = Math.min(1, since / .2); lump(p, seen.out ? '#ff8f70' : '#fff'); if (!quiet) ring(p, size + 2 * s * (1 - g), 3 * (1 - g), '#fff'); }
-  } else if (game.state === 'fly' && !game.played && since > .8) {      // the first flight: show the tap
-    const t = quiet ? .5 : (since % .9) / .9;
-    ring(hole, r + 26 * (1 - t), 2.5, `rgba(255,255,255,${.8 * t})`);
   }
 
   // the chance the shot had, and a mark for every stroke, on the bank behind the cup

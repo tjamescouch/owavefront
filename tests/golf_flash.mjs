@@ -3,10 +3,15 @@
 //
 // A flash is a rise and a fall (or a fall and a rise) of at least 0.1 in relative luminance
 // whose darker end is under 0.8, as in WCAG 2.3.1; more than three in a second is too many.
+// A spot is four pixels square, so that a line's edge moving by part of a pixel is no flash.
 
 // Runs in the page before its own scripts: requestAnimationFrame, setTimeout and the clock
 // wait for flash.play().
-export const CLOCK = `(() => {
+// The seed fixes every random number, so that a game can be played again.
+export const clock = (seed = 1) => `(() => {
+  let a = ${seed} * 7919;
+  Math.random = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  crypto.getRandomValues = to => { for (let i = 0; i < to.length; i++) to[i] = Math.random() * 4294967296; return to; };
   let now = 0, id = 0, frames = [], timers = [];
   performance.now = () => now;
   window.requestAnimationFrame = f => { frames.push(f); return ++id; };
@@ -17,12 +22,12 @@ export const CLOCK = `(() => {
   let seen = null, W, H, ink, lo, hi, way, count, when;
   function look() {
     const field = document.getElementById('field'), hud = document.getElementById('hud');
-    if (!seen || W !== field.width || H !== field.height) {
-      [W, H] = [field.width, field.height]; ink = new OffscreenCanvas(W, H).getContext('2d', {willReadFrequently: true});
+    if (!seen || W !== field.width >> 2 || H !== field.height >> 2) {
+      [W, H] = [field.width >> 2, field.height >> 2]; ink = new OffscreenCanvas(W, H).getContext('2d', {willReadFrequently: true}); ink.imageSmoothingQuality = 'high';
       [lo, hi, when] = [1, 1, HELD].map(k => new Float32Array(W * H * k)); [way, count] = [new Int8Array(W * H), new Uint16Array(W * H)];
       lo.fill(2); hi.fill(-1); seen = {most: 0, spots: 0, at: null, bad: new Uint8Array(W * H)};
     }
-    ink.drawImage(field, 0, 0); if (!flash.wave) ink.drawImage(hud, 0, 0);
+    ink.drawImage(field, 0, 0, W, H); if (!flash.wave) ink.drawImage(hud, 0, 0, W, H);
     const d = ink.getImageData(0, 0, W, H).data;
     for (let i = 0; i < W * H; i++) {
       const v = .2126 * lin[d[4 * i]] + .7152 * lin[d[4 * i + 1]] + .0722 * lin[d[4 * i + 2]];

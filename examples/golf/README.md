@@ -17,7 +17,7 @@ SEL2METAL=/path/to/sel2metal .venv/bin/python examples/golf/golf.py   # build, t
 
 Drag back and let go to putt: the drag sets the direction and the speed. Click or tap to
 measure. With the keyboard, the arrows aim and set the speed, and space putts and
-measures. It needs WebGPU, and says so in a browser that has none.
+measures. One line at the foot of the page says what to do next. It needs WebGPU, and says so in a browser that has none.
 
 `?watch` (or `--watch`) plays by itself, with the same pointer events a hand would send,
 some putts careful and some not. The first click, touch or key takes over: it clears the
@@ -39,7 +39,7 @@ card and puts the ball on the tee, and plays nothing.
   with that probability it is not found at all. Not found, or found past the dotted line
   or on the bank behind the cup, is out of bounds: the stroke counts and the ball goes back to where it was.
 - The number after a shot is the chance it had of going in when it was measured.
-- Nobody measures for 800 steps (8 s), or until 95% is gone: it is measured anyway.
+- Nobody measures for 800 steps (11 s), or until 95% is gone: it is measured anyway.
 - Every measurement makes a new ball: a Gaussian of width 0.75 where it was found, less any
   part of it inside a wall or across the wall from it. In front of a gap, the part that a
   straight line from the ball reaches through the gap stays.
@@ -47,7 +47,12 @@ card and puts the ball on the tee, and plays nothing.
   goes over the top, and is out of bounds.
 
 The bright stripes in a moving ball are its wavefronts. They show which way it goes and how
-fast, and the ball can be found between them as easily as on them. Dark lanes that lie along
+fast (the closer together, the faster), and the ball can be found between them as easily as
+on them: they show motion, not gaps. In the first version the stripes of a full-speed putt
+passed a spot more than three times a second, which is a flash. Now the page turns the phase
+of the whole wave as it draws it, which no measurement could ever notice, until the stripes
+drift at half the rate of the slowest putt's, and it plays 72 steps a second in place of 96.
+With reduced motion the stripes stand still and are fainter. The odds are untouched. Dark lanes that lie along
 the motion, behind the two gaps for instance, are different: there the wave through one gap
 cancels the wave through the other, and the ball really is seldom found there.
 
@@ -84,7 +89,7 @@ unless it says otherwise:
 
 So a well-played putt beats a careless one by 20 points, and most of that is speed and
 timing. The aim is forgiving: at speed 6 anything from 16° to 30° down is within 3 points of
-the best. The chance is above 20% for 1.5 s of the best putt.
+the best. The chance is above 20% for 1.9 s of the best putt.
 
 `sweep.py` found this hole. It tries courses (walls, gaps, bank, cup and tee, never the rules
 or the odds) and scores each by how far the best putt beats the careless ones. It takes the
@@ -108,7 +113,18 @@ flight; nothing in the game uses it.
   than 0.3 of a point. A planted pull towards the cup moves it by 6 points and walls of half
   the strength by 4 (27 with the bank), and the test fails for each.
 - **The page.** `tests/golf_page.mjs` plays the page's own `game.mjs` in node. Forgetting what
-  the edges took, a bent draw and a flattering number are each caught.
+  the edges took, a bent draw, a flattering number or glow, a putt aimed at the cup, and a ball
+  put down anywhere but where the rules say are each caught.
+- **What the page runs.** The kernels and tables handed to the page give SEL's own step, putt
+  and sums; a pull hidden in `next`, a doubled `incup` and tables with half the walls are each
+  caught. `tests/golf.test.mjs` flies the best putt in the built page in headless Chrome: after
+  440 steps in float32 the wave is within 1.2 × 10⁻⁵ of SEL's and the chance within 0.001 of a point.
+- **Flashing.** The same file plays the page on a clock of its own and counts, at every
+  spot of 4 × 4 pixels,
+  rises and falls of a tenth of full luminance. Nothing flashes more than three times in a
+  second. Full-speed putts reach one or two, the worst of some 100 putts tried from all over the
+  course two and a half, and autoplay three. Drawn and clocked as in the first version, a
+  full-speed putt into the wall goes past three over some 8,500 pixels, and the test fails.
 - **The grid.** The fastest putt on cells ⅔ the size with half the time step: the chance in the
   cup differs by at most 0.28 of a point at any moment.
 - **The edges.** They start 3 beyond the dotted line at the sides and 2.5 beyond it above and

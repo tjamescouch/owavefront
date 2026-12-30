@@ -11,10 +11,12 @@ one-hole browser game whose ball is a live 2d electron wave: a drag putts it, a 
 ## capabilities
 
 - putt by dragging back and letting go with mouse or touch, the drag setting direction and speed between `4` and `9`, or by arrow keys and space
-- step the wave at `96` steps/s and measure it at the moment of a click, tap or space, or after `800` steps, or once `95%` of it has been absorbed
+- step the wave at `72` steps/s and measure it at the moment of a click, tap or space, or after `800` steps (`11` s), or once `95%` of it has been absorbed
 - show after each shot the chance it had of going in, labelled `chance in the cup`, with one mark per stroke
 - make the cup glow with the chance inside it at the current step
-- keep the page to one line saying that the stripes show motion, one link to how it works, and `autoplay` in watch mode
+- say in one line at the foot of the page what to do next: `Drag back and let go`, then `Tap when the cup glows brightest`, or the keys for somebody using them; beside it only a link to how it works, and `autoplay` in watch mode
+- show a drag up to speed `6` until the first putt, and start the keyboard's aim at speed `6`
+- draw the wave's phase turned as a whole so that the stripes drift slowly at any speed, fade them while the aim moves, and hold them still and fainter under reduced motion; the wave and the draw do not change
 - play itself under `?watch` through the same pointer events a player sends, careful and careless putts mixed, until any trusted click, touch or key takes over, which clears the card and tees the ball up but plays nothing
 - report in plain words when WebGPU is missing, the build does not load, or the device is lost
 
@@ -40,8 +42,11 @@ depends on:
 - the fastest putt's chance changes by less than `1` percentage point at any moment on cells two thirds the size with half the time step
 - the best putt's chances in the cup and on the fairway stay within `1` percentage point, at every tenth step, of a test-only fourier solver that shares no code or numbers with the game; a pull towards the cup or walls of half the strength fails that test
 - absorbing edges change the chance in the cup by less than `0.1` percentage points and the chance on the fairway by less than `0.5`, over `480` putts from ten lies in all directions at speeds `4`, `6` and `9`
-- a new ball beside a solid wall has less than `0.0001` of its probability across it; in front of a gap it may reach through in a straight line
+- a new ball beside a solid wall, `2` or more from a gap's end, has less than `0.0001` of its probability across it; nearer, what a straight line through the gap reaches stays: up to `0.14` just past the gap's end, more in front of it
 - from the tee the best putt beats a full-speed putt at the cup or straight ahead by at least `10` percentage points at its best moment, and full speed is not the best speed
+- the kernels and tables handed to the page give the `.sel` putt, step and sums within `1e-9` in float64, and the built page's best putt stays within `1e-3` relative L2 of the `.sel` wave and `1e-4` of its chances over `440` steps
+- no spot of `4 x 4` pixels at `1280 x 800` rises and falls by `0.1` of full luminance more than `3` times in any second, in flight at any allowed putt, in the hint or in autoplay, nor more than `2` times in flight under reduced motion
+- the ball lies where it was found, or where it was putted from when out, and flies the way it was dragged
 - course choices change walls, cup and tee only, never the rules or the draw
 - the page stops with a message if `|inside + absorbed - 1|` exceeds `2e-4`
 

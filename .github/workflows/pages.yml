@@ -98,6 +98,11 @@ jobs:
         run: |
           pip install -r requirements.txt
           SEL2METAL="$RUNNER_TEMP/sel2metal/build-portable/sel2metal" python examples/golf/golf.py --build-only
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: the built game in headless Chrome, against SEL and for flashing
+        run: node --test tests/golf.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: golf
