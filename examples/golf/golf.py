@@ -55,19 +55,35 @@ def program(p, shot=(*TEE, FASTEST, 0.0)):
                                       q=np.zeros((2, p["nx"], p["ny"], p["nz"]))))
 
 
+def tables():
+    """What the page's kernels are given: SEL's tables, and the numbers a new ball needs."""
+    prog = program(HOLE)
+    return ({t: np.asarray(prog[t], float) for t in TABLES}
+            | {"q": np.asarray(prog["putt"], float), "shot": np.array([*TEE, FASTEST, 0.0])}
+            | {n: np.array([HOLE[n]]) for n in NUMBERS})
+
+
+def answer(speed=6.0, degrees=-24.0, steps=440, every=20):
+    """One putt solved by SEL in float64, for tests/golf.test.mjs to hold the built page to."""
+    a = degrees * np.pi / 180
+    shot = [*TEE, speed * np.cos(a), speed * np.sin(a)]
+    prog = program(dict(HOLE, steps=steps), shot)
+    q, holed, *_ = prog.fn("flight")(prog["putt"])
+    return dict(shot=shot, every=every, holed=np.asarray(holed)[::every].tolist()), np.asarray(q)
+
+
 def build(sel2metal, out=OUT):
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    prog = program(HOLE)
-    tables = {t: np.asarray(prog[t], float) for t in TABLES}
-    tables |= {"q": np.asarray(prog["putt"], float), "shot": np.array([*TEE, FASTEST, 0.0]),
-               **{n: np.array([HOLE[n]]) for n in NUMBERS}}
+    given = tables()
     live.emit(sel2metal, [SOLVER[1], COURSE[1]], TARGETS,
-              tables | {n: np.float64(HOLE[n]) for n in ("nx", "ny", "nz", *NUMBERS)}, out)
+              given | {n: np.float64(HOLE[n]) for n in ("nx", "ny", "nz", *NUMBERS)}, out)
     meta = {k: HOLE[k] for k in ("nx", "ny", "nz", "Lx", "Ly", "Lz", "dt", "cx", "cy", "cr", "fx", "fy")}
-    meta |= dict(steps=LONGEST, targets=TARGETS, tables=live.pack(tables, out),
+    meta |= dict(steps=LONGEST, targets=TARGETS, tables=live.pack(given, out),
                  tee=TEE, slowest=SLOWEST, fastest=FASTEST)
+    meta["check"], q = answer()
+    q.astype("<f4").tofile(out / "check.bin")
     (out / "meta.json").write_text(json.dumps(meta))
 
 

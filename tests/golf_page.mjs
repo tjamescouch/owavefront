@@ -30,13 +30,13 @@ globalThis.fake = {
     q: [0,0,0, 0,.5,0, 0,.5,0, 0,Math.sqrt(1 - .5 - set.absorbed),0, ...Array(12).fill(0)]}};
 writeFileSync(`${dir}/solver.mjs`, `
 export const DRIFT = 2e-4;
-export const openDevice = async () => ({queue: {submit() {}, writeBuffer() {}, onSubmittedWorkDone: async () => {}}, lost: new Promise(() => {}),
+export const openDevice = async () => ({queue: {submit() {}, writeBuffer(to, at, data) { if (to === 'shot') globalThis.fake.shot = [...data]; }, onSubmittedWorkDone: async () => {}}, lost: new Promise(() => {}),
   createCommandEncoder: () => ({finish() {}, copyBufferToBuffer() {}})});
 export const openRun = async () => {
   const f = globalThis.fake, run = {meta: f.meta, input: Object.fromEntries(Object.entries(f.tables).map(([k, v]) => [k, v])), step: 0, inside: 1, absorbed: 0, era: 0,
     kernels: {putt: {out: 0}, incup: {out: [.25]}}, encode() {}, reset() { run.step = 0; run.era++; run.absorbed = 0; },
     advance: async n => { run.step += n; run.absorbed = ${set.absorbed}; return 0; }, read: async b => b};
-  run.input.shot = []; run.input.q = f.tables.q;
+  run.input.shot = 'shot'; run.input.q = f.tables.q;
   return run;
 };`);
 writeFileSync(`${dir}/golf/field.mjs`, 'export const createField = () => () => {};');
@@ -47,10 +47,10 @@ await tick(.1);
 const {game} = window.quantumGolf, seen = [];
 for (const [what, ...a] of todo) {
   if (what === 'wait') await tick(a[0]);
-  else if (what === 'until') { const end = Date.now() + 60000; while (game.state !== a[0] && Date.now() < end) { await tick(); await new Promise(r => setTimeout(r, 2)); } }
+  else if (what === 'until') { const end = Date.now() + 60000; while (game.state !== a[0] && element('stop').hidden && Date.now() < end) { await tick(); await new Promise(r => setTimeout(r, 2)); } }
   else tell(what, {isTrusted: true, ...a[0]});
   await tick(.05);
-  seen.push({state: game.state, watching: game.watching, played: game.played, shown: game.shown, now: game.now, strokes: [...game.strokes], k: game.k,
+  seen.push({state: game.state, watching: game.watching, played: game.played, shown: game.shown, now: game.now, strokes: [...game.strokes], k: game.k, ball: [...game.ball], shot: globalThis.fake.shot ?? null,
     last: game.last ?? null, stop: element('stop').hidden ? null : element('stop').textContent, auto: !element('auto').hidden});
 }
 console.log(JSON.stringify(seen));

@@ -22,7 +22,7 @@ export const CLOCK = `(() => {
       [lo, hi, when] = [1, 1, HELD].map(k => new Float32Array(W * H * k)); [way, count] = [new Int8Array(W * H), new Uint16Array(W * H)];
       lo.fill(2); hi.fill(-1); seen = {most: 0, spots: 0, at: null, bad: new Uint8Array(W * H)};
     }
-    ink.drawImage(field, 0, 0); ink.drawImage(hud, 0, 0);
+    ink.drawImage(field, 0, 0); if (!flash.wave) ink.drawImage(hud, 0, 0);
     const d = ink.getImageData(0, 0, W, H).data;
     for (let i = 0; i < W * H; i++) {
       const v = .2126 * lin[d[4 * i]] + .7152 * lin[d[4 * i + 1]] + .0722 * lin[d[4 * i + 2]];
@@ -54,5 +54,6 @@ export const CLOCK = `(() => {
       return seen && {most: seen.most, spots: seen.spots, at: seen.at};
     },
     clear() { seen = null; },
+    wave: false,                          // look at the wave alone, without what is drawn over it
   };
 })();`;

@@ -1,7 +1,7 @@
 // Draws the course seen from above: the wave as light, with its wavefronts, and the
 // walls. It reads the solver's own buffers on the GPU and changes nothing.
 const SOURCE = ({nx, ny, Lx, Ly, fx, fy}) => `
-struct U { mid: vec2f, right: vec2f, down: vec2f, light: f32, turn: f32 }
+struct U { mid: vec2f, right: vec2f, down: vec2f, light: f32, turn: f32, stripes: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> q: array<f32>;
 @group(0) @binding(2) var<storage, read> wall: array<f32>;
@@ -36,7 +36,7 @@ fn cubic(t: f32) -> vec4f {
   let crest = .5 + .5 * (z.x * cos(u.turn) - z.y * sin(u.turn)) / max(length(z), 1e-9);
   let hue = mix(vec3f(.08, .42, .95), vec3f(.75, .97, 1.), smoothstep(.35, 1., glow));
   var c = mix(vec3f(.010, .016, .022), vec3f(.018, .046, .040), step(length(off), 0.));
-  let wave = fair * glow * mix(vec3f(.03, .20, .50), 1.15 * hue, crest * crest);
+  let wave = fair * glow * mix(vec3f(.03, .20, .50), 1.15 * hue, mix(.4, crest * crest, u.stripes));
   c += wave;
   let edge = smoothstep(.25, .5, solid);
   // the wall is stone; the bank is earth, lower, and a fast wave shows as it goes over
@@ -51,13 +51,14 @@ export function createField(device, canvas, run) {
   ctx.configure({device, format, alphaMode: 'opaque'});
   const module = device.createShaderModule({code: SOURCE(run.meta)});
   const pipeline = device.createRenderPipeline({layout: 'auto', vertex: {module}, fragment: {module, targets: [{format}]}});
-  const uniform = device.createBuffer({size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+  const uniform = device.createBuffer({size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
   const group = device.createBindGroup({layout: pipeline.getBindGroupLayout(0),
     entries: [uniform, run.input.q, run.input.wall, run.input.bank].map((buffer, binding) => ({binding, resource: {buffer}}))});
   // view: {mid, right, down} takes a canvas pixel to the course; light dims the wave; turn
-  // is an angle added to its phase everywhere, which moves the stripes and nothing else
-  return (view, light, turn) => {
-    device.queue.writeBuffer(uniform, 0, new Float32Array([...view.mid, ...view.right, ...view.down, light, turn]));
+  // is an angle added to its phase everywhere, which moves the stripes and nothing else;
+  // stripes is how strongly they show, from 0 to 1
+  return (view, light, turn, stripes) => {
+    device.queue.writeBuffer(uniform, 0, new Float32Array([...view.mid, ...view.right, ...view.down, light, turn, stripes, 0, 0, 0]));
     const enc = device.createCommandEncoder();
     const pass = enc.beginRenderPass({colorAttachments: [{view: ctx.getCurrentTexture().createView(),
       loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1]}]});

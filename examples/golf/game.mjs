@@ -105,6 +105,16 @@ function turn(k) {
   return ((energy - shown) * run.step * meta.dt - k[0] * x - k[1] * y) % (2 * Math.PI);
 }
 
+// How strongly the stripes show. While the aim is moving they would race across the ball, so
+// they fade out, and come back when it is held or let go.
+let stripes = 1, aimed = '', held = 1;
+function fade(k, dt) {
+  const now = String(k); held = now === aimed || game.state !== 'aim' ? held + dt : 0; aimed = now;
+  const full = still.matches ? .4 : .85, to = held < .2 ? 0 : full;
+  stripes = to < stripes ? Math.max(to, stripes - 5 * dt) : Math.min(to, stripes + 2 * dt);
+  return stripes;
+}
+
 // Pointer and keys. The first touch of a flight measures; any other starts a drag.
 const hit = e => view.toCourse(e.clientX, e.clientY);
 hud.addEventListener('pointerdown', e => {
@@ -166,7 +176,8 @@ function frame(now) {
     light = Math.max(0, 1 - since / .4) ** 2;
     if (since > (game.holed ? NEXT_HOLE : SETTLE)) { if (game.holed) tee(); else lie(seen.out ? game.ball : seen.at); }
   } else if (game.state === 'aim') light = Math.min(1, since / .3);
-  draw(view, light, turn(game.k ?? aim ?? [0, 0]));
+  const k = game.k ?? aim ?? [0, 0];
+  draw(view, light, turn(k), fade(k, dt));
   overlay(aim, now / 1000);
 }
 
@@ -238,6 +249,6 @@ function overlay(aim, now) {
   $('auto').hidden = !game.watching;
 }
 
-window.quantumGolf = {run, game, course, place, measure, started: null, look};   // for the console and the checks
+window.quantumGolf = {device, run, game, course, place, putt, measure, started: null, look};   // for the console and the checks
 requestAnimationFrame(now => { frame(now); device.queue.onSubmittedWorkDone().then(() => { window.quantumGolf.started = performance.now() - began; }); });
 if (new URLSearchParams(location.search).has('watch')) { game.watching = true; autoplay(game, run, meta, hud, p => view.toScreen(p)); }

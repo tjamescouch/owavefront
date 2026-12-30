@@ -224,6 +224,55 @@ def test_another_solver_catches_a_bent_course(apart, tmp_path, monkeypatch, was,
     assert off > 0.02                               # twice what the honest course is allowed
 
 
+def handed_over(source=None, kernels=None):
+    """How far the kernels the page runs, on the tables golf.py hands them, are from the
+    solver tested above: a putt from the tee, one step of it, and its sums."""
+    page = {"__file__": str(golf.HERE / "golf.py"), "__name__": "page"}
+    exec(compile(source or (golf.HERE / "golf.py").read_text(), "golf.py", "exec"), page)
+    given, p = page["tables"](), golf.HOLE
+    shot = np.array([*golf.TEE, 6 * np.cos(-24 * DEG), 6 * np.sin(-24 * DEG)])
+    truth = golf.program(dict(p, steps=200), shot)
+    q, holed, _, inside, taken = [np.asarray(v) for v in truth.fn("flight")(truth["putt"])]
+    after = np.asarray(golf.program(dict(p, steps=1), shot).fn("flight")(q)[0])
+    page = golf.sel.Program(golf.SOLVER[1].read_text() + "\n" + (kernels or golf.COURSE[1].read_text()),
+                            data=given | {n: float(given[n][0]) for n in golf.NUMBERS}
+                            | {n: p[n] for n in ("nx", "ny", "nz")} | dict(q=q, shot=shot, dV=float(given["dV"])))
+    got = {t: np.asarray(page[t], float) for t in golf.TARGETS}
+    return max(abs(got["putt"] - np.asarray(truth["putt"])).max(), abs(got["next"] - after).max(),
+               abs(got["incup"] - holed[-1]).max(), abs(got["inside"] - inside[-1]).max(),
+               abs(got["inside"] - got["kept"] - taken[-1]).max())
+
+
+def test_the_page_is_handed_the_solver():
+    assert handed_over() < 1e-9
+
+
+@pytest.mark.parametrize("was, planted", [
+    ("\nnext = step(q)", "\nlure[i, j] = 0.03 exp(0 - ((x[i] - 3.6)^2 + (y[j] + 1.15)^2) / 18)\nnext = turn(cos(lure), 0 - sin(lure), step(q))"),
+    ("incup = dV (", "incup = 2 dV ("),
+])
+def test_a_bent_kernel_is_caught(was, planted):
+    source = golf.COURSE[1].read_text()
+    assert source.count(was) == 1
+    assert handed_over(kernels=source.replace(was, planted)) > 1e-6
+
+
+def test_bent_tables_are_caught():
+    source, was = (golf.HERE / "golf.py").read_text(), "    prog = program(HOLE)\n"
+    assert source.count(was) == 1
+    assert handed_over(source.replace(was, "    prog = program(dict(HOLE, Wt=HOLE['Wt'] / 2, Wb=HOLE['Wb'] / 2))\n")) > 1e-6
+
+
+def test_a_good_putt_beats_a_careless_one(good):
+    """From the tee, by ten points at least, each at its best moment; and full speed is not best."""
+    at_cup = np.arctan2(golf.HOLE["cy"] - golf.TEE[1], golf.HOLE["cx"] - golf.TEE[0]) / DEG
+    fast = [(golf.FASTEST, a) for a in (at_cup, 0.0, *range(-40, 1, 5))]
+    holed, _ = sweep.chances(golf.HOLE, golf.TEE, fast, golf.LONGEST, every=10)
+    best = holed.max(1)
+    print(f"\nthe best putt {good['holed'].max():.3f}; at full speed at the cup {best[0]:.3f}, ahead {best[1]:.3f}, any way {best.max():.3f}")
+    assert good["holed"].max() - best.max() >= 0.10
+
+
 def test_a_new_ball_stays_on_its_side():
     """Beside the solid wall none of the new ball is across it; in front of a gap some may be."""
     def across(at):
@@ -235,6 +284,9 @@ def test_a_new_ball_stays_on_its_side():
     for gap in (0.5, 0.2):
         for at in ((golf.HOLE["w0"] - gap, -3.0), (golf.HOLE["w1"] + gap, -3.0)):
             assert across(at) < 1e-4, at
+    end = golf.HOLE["g2"] + golf.HOLE["gh"]         # of a gap: near it a straight line still reaches through
+    assert across((golf.HOLE["w1"] + 0.1, end + 2)) < 1e-4
+    assert 0.05 < across((golf.HOLE["w1"] + 0.1, end + 0.05)) < 0.2
     assert across((golf.HOLE["w0"] - 0.2, golf.HOLE["g1"])) > 0.1
 
 
@@ -289,10 +341,22 @@ PUTT = [["pointerdown", dict(clientX=500, clientY=300)], ["pointermove", dict(cl
         ["pointerup", dict(clientX=300, clientY=300)], ["wait", 1], ["pointerdown", {}]]
 
 
+DOWN = [["pointerdown", dict(clientX=500, clientY=300)], ["pointermove", dict(clientX=500, clientY=500)],
+        ["pointerup", dict(clientX=500, clientY=500)]]
+
+
 def fair_play(tmp_path, plant=None):
     """One putt for each quarter of the ball: found on the fairway, in the cup, off the
-    fairway, and lost to the edges. The page must say so, and show 25% every time."""
-    got = [play(tmp_path, PUTT, u, plant=plant)[-1] for u in (0.1, 0.3, 0.6, 0.9)]
+    fairway, and lost to the edges. The page must say so, show 25% every time, putt the ball
+    the way it was dragged, and play on from where it was found, or from where it was if out."""
+    shots = [play(tmp_path, PUTT + [["until", "aim"], ["wait", 0.1]], u, plant=plant) for u in (0.1, 0.3, 0.6, 0.9)]
+    got, after = [g[4] for g in shots], [g[-1] for g in shots]
+    tee, across = [-5, 0], [9, 0]                   # a full drag to the left; the cup is at 5, 0
+    down = play(tmp_path, DOWN, plant=plant)[-1]
+    if not (np.allclose([g["shot"] for g in got], tee + across) and np.allclose([g["k"] for g in got], across)
+            and np.allclose(down["k"], [0, 9], atol=1e-6) and np.allclose(down["shot"], tee + [0, 9], atol=1e-6)
+            and [g["ball"] for g in after] == [[-2, 0], tee, tee, tee]):
+        return False
     return ([g["strokes"] for g in got] == [["on"], ["in"], ["out"], ["out"]]
             and [g["shown"] for g in got] == [0.25] * 4 and all(g["stop"] is None for g in got)
             and got[3]["last"]["at"] is None and all(g["now"] == 0.25 for g in got))
@@ -306,6 +370,10 @@ def test_the_page_plays_by_the_rules(tmp_path):
     ("rules.mjs", "measure(q, run.absorbed, course, u)", "measure(q, 0, course, u)"),      # what the edges took, forgotten
     ("game.mjs", "find(run, batch, course, uniform())", "find(run, batch, course, uniform() ** .5)"),
     ("game.mjs", "game.shown = found.chance", "game.shown = found.chance * 1.2"),
+    ("game.mjs", "lie(seen.out ? game.ball : seen.at)", "lie(seen.out ? game.ball : seen.at.map((v, i) => v + .3 * ([meta.cx, meta.cy][i] - v)))"),
+    ("game.mjs", "lie(seen.out ? game.ball : seen.at)", "lie(seen.at ?? game.ball)"),
+    ("game.mjs", "function putt(k) {", "function putt(k) { k = [Math.hypot(...k), 0];"),                 # aimed at the cup
+    ("game.mjs", "game.now = p;", "game.now = 1.5 * p;"),
 ])
 def test_a_page_that_cheats_is_caught(tmp_path, plant):
     assert not fair_play(tmp_path, plant)
