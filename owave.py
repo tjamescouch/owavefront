@@ -1,5 +1,6 @@
 """Drive the solver in sel/: run it in chunks and stop at once if probability drifts."""
 import pathlib
+import warnings
 
 import numpy as np
 import sel
@@ -7,9 +8,11 @@ import sel
 HERE = pathlib.Path(__file__).parent
 DRIFT = 1e-9        # how far inside + absorbed may move from 1
 CELLS = 4.5         # fewest grid cells per packet wavelength 2 pi / k0
+BAND = (3.8, 8.4)   # the in-plane wavenumbers the absorbing edges are held to
+STRAY = 0.01        # how much of the first state may lie outside them without a warning
 
 BASE = dict(Lx=32.0, Ly=28.0, dt=0.005, steps=20, alpha=0.5,
-            a=1.3, Vt=100.0, soft=0.1, wd=4.0, wz=2.0, eta=10.0,
+            a=1.3, Vt=100.0, soft=0.1, wd=4.0, wz=2.0, eta=11.5,
             x0=-7.0, k0=7.0, F=16.0, sx=1.2, sy=3.0, sz=1.5)
 FLAT = dict(BASE, nx=192, ny=168, nz=1, Lz=2.0)      # Lz = 2 makes the one z cell 1 thick
 SOLID = dict(BASE, nx=176, ny=154, nz=56, Lz=14.0)
@@ -33,6 +36,18 @@ def check_grid(params):
                          f"{L} = {params[L]:g}), and the wave needs {CELLS}; coarse=True runs it anyway")
 
 
+def outside_band(psi0, params):
+    """The share of a state's probability at in-plane wavenumbers outside BAND, read off its
+    Fourier transform on twice the grid. viewer/repl.mjs does the same for the REPL."""
+    n, m = psi0.shape[1:3]
+    size = [2 ** int(np.ceil(np.log2(2 * s))) for s in (n, m)]
+    p = np.abs(np.fft.fft2(psi0[0] + 1j * psi0[1], size, axes=(0, 1)))**2
+    kx, ky = (2 * np.pi * np.fft.fftfreq(s, L / (c + 1))
+              for s, L, c in zip(size, (params["Lx"], params["Ly"]), (n, m)))
+    k = np.hypot(kx[:, None], ky)
+    return float(p[(k < BAND[0]) | (k > BAND[1])].sum() / p.sum())
+
+
 def program(params, *extra):
     """setup.sel and schrodinger.sel (and any extra files) as one SEL program."""
     files = ["setup.sel", "schrodinger.sel", *extra]
@@ -48,6 +63,10 @@ def evolve(params, chunks, coarse=False):
     prog = program(params)
     advance = prog.fn("advance")
     psi, absorbed, n = prog["psi0"], 0.0, params["steps"]
+    stray = outside_band(np.asarray(psi), params)
+    if stray > STRAY:
+        warnings.warn(f"{stray:.1%} of the first state has in-plane wavenumbers outside {BAND[0]} to {BAND[1]}: "
+                      "the absorbing edges may send part of it back", stacklevel=2)
     yield 0, prog, np.asarray(psi), float(prog.eval("prob(psi0)")), 0.0
     for c in range(chunks):
         psi, inside, taken = advance(psi)

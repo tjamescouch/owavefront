@@ -8,7 +8,7 @@ time-dependent 2d and 3d schrödinger wave propagation around an impenetrable ma
 - spectral sine-basis kinetic propagators on intervals with hard walls (`psi = 0`) at `±Lx/2`, `±Ly/2` and `±Lz/2`
 - magnetic flux gate placing phase `2 * pi * alpha` across the half-plane `x > 0, y = 0` for `alpha` flux quanta along the `z` axis
 - impenetrable cylindrical tube potential of radius `a`, barrier height `Vt`, and wall softness `soft`
-- boundary absorber mask `exp(-eta * dt * s^2)`, where `s` rises linearly from `0` to `1` across the outer `wd` of `x` and `y` (and `wz` of `z` when `nz > 1`); shipped runs use `eta = 10`, `wd = 4`, `wz = 2`
+- boundary absorber mask `exp(-eta * dt * s^2)`, where `s` rises linearly from `0` to `1` across the outer `wd` of `x` and `y` (and `wz` of `z` when `nz > 1`); shipped runs use `eta = 11.5`, `wd = 4`, `wz = 2`
 - complex wavefunction of shape `[2, nx, ny, nz]` (real and imaginary planes), starting from a normalized focused gaussian wave packet
 - cumulative probability ledger tracking `inside` (norm remaining in the box) and `absorbed` (norm removed by the boundary mask)
 
@@ -39,15 +39,15 @@ exposes:
 - with absorbing edges disabled (`eta = 0`), the 2d wave at `t = 1.9` agrees with the partial-wave oracle within relative L2 error `1.5e-3` at `dt = 0.005`, and halving `dt` to `0.0025` cuts the error by more than half [partial: met on `192 x 216` cells in a `32 x 36` box, compared on `1.8 < r < 9`, which is what tests use; the shipped `32 x 28` box gives `2.0e-3` because its walls cut the packet]
 - no time step is unstable, so accuracy alone limits `dt`: on `192 x 216` cells in a `32 x 36` box the error is `1.6e-2` at `dt = 0.02`, `4.0e-3` at `0.01`, `1.1e-3` at `0.005` and `4.4e-4` at `0.0025`, then levels off near `3e-4`
 - the grid needs at least `4.5` cells per packet wavelength `2 * pi / k0`: at `dt = 0.005` the error is `1.5e-3` with `4.5` cells, `1.1e-2` with `3.6` and `0.12` with `2.7`; shipped runs have at least `4.96`
-- a run whose grid has fewer than `4.5` cells per packet wavelength is refused by name, unless its caller asks for a coarse one; the ledger would not notice [partial: python runs are refused; the repl accepts any grid]
-- the shipped 2d run, with absorbing edges in its `32 x 28` box, agrees with the oracle within `1e-2` at `t = 1.9` on `1.8 < r < 9`; it measures `5.2e-3`
+- a run whose grid has fewer than `4.5` cells per packet wavelength is refused by name, unless its caller asks for a coarse one; the ledger would not notice: `coarse=True` in python, a line `coarse = 1` in a repl program that defines `k0`
+- the shipped 2d run, with absorbing edges in its `32 x 28` box, agrees with the oracle within `1e-2` at `t = 1.9` on `1.8 < r < 9`; it measures `5.6e-3`
 - absorbing edges return less than `1e-4` of the probability to `r < 9` at any step up to `720`; by step `680` that remainder outweighs the true wave there
-- an `x` or `y` edge returns at most `1e-3` of the probability at every wavenumber normal to it from `3.8` to `8.4` [partial: it holds up to `7.5` but reaches `1.7e-3` at `8.3`, and no test checks it]
+- an `x` or `y` edge returns at most `1e-3` of the probability at every wavenumber normal to it from `3.8` to `8.4`; it returns the most, `7e-4`, at `8.4`
 - that range is where shipped packets carry weight: `99%` of the first state has in-plane wavenumber `6.0` to `8.4` (`0.5%` left out at each end of its fourier transform), and a wave leaving the tube meets the nearest edge with at least `0.64` of its wavenumber normal to it
-- outside that range the spec promises nothing: at wavenumber `1` an edge returns about `0.09`
-- `full-3d` and the films hold their `z` edges to the same `1e-3` over the wavenumbers their packet carries along `z`, `0` to `0.86` for `99%` of it [not-implemented: a `z` edge returns `0.26` at `0.86` and more below, though only `0.5%` of the probability is absorbed there by step `720`]
-- a program whose first state has more than `1%` of its probability outside in-plane wavenumbers `3.8` to `8.4` gets a visible warning [not-implemented: nothing inspects the first state's wavenumbers]
-- the energy, reversal, tube, step, grid and edge figures above are held by tests, which run on every pull request and fail when a bug planted in the solver goes unseen [partial: the edge figures are measured by hand]
+- outside that range the spec promises nothing: at wavenumber `1` an edge returns about `0.1`
+- `full-3d` and the films hold their `z` edges to the same `1e-3` over the wavenumbers their packet carries along `z`, `0` to `0.86` for `99%` of it [not-implemented: a `z` edge returns `0.27` at `0.86` and more below, though only `0.5%` of the probability is absorbed there by step `720`; the best mask found for an edge `2` deep still returns `0.12`]
+- a program whose first state has more than `1%` of its probability outside in-plane wavenumbers `3.8` to `8.4` gets a visible warning: a python warning, or a line in the repl's status bar
+- the energy, reversal, tube, step, grid and edge figures above are held by tests, which run on every pull request and fail when a bug planted in the solver goes unseen
 - interference fringes in `4 < x < 9, |y| < 4` shift in phase by `2 * pi * alpha` within `2e-3` turns and preserve unit relative amplitude within `1e-2`
 - a whole flux quantum (`alpha = 1.0`) matches zero flux (`alpha = 0.0`) in behind-tube probability density within `1e-10`
 - half a flux quantum (`alpha = 0.5`) keeps the wave antisymmetric across `y = 0` behind `x > 1.8` within `1e-10` (the stored wave is even there, because the gauge cut flips its sign) and suppresses near-axis density below `10%` of the zero-flux peak [partial: tests measure only the row half a cell off the axis]
