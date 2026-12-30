@@ -101,7 +101,7 @@ leaves. The quantity held at 1, at every step, is inside + absorbed.
 
 **What is checked.** The fringe phase is 2πα; a whole flux quantum changes nothing;
 at half a quantum the axis is dark; the 2D wave matches the partial-wave solution;
-3D reduces to 2D for a straight tube; ground-state energies match Bessel functions
+3D reduces to 2D for a straight tube; the shipped run, edges and all, stays within 1% of theory; ground-state energies match Bessel functions
 of order |m − α|.
 
 **Specification.** Product architecture and component contracts live in [`owl/product.md`](owl/product.md) (part of the [omnicompile](https://github.com/tjamescouch/omnicompile) ecosystem).

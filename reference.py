@@ -40,7 +40,28 @@ def partial_waves(p, t, points, mmax=100, R=19.0, n=480, nth=512):
 def ring_energy(nu, ra, rb):
     """Lowest energy k^2/2 on the ring ra < r < rb with psi = 0 on both walls, for the
     angular order nu = |m - alpha|: the first root of J_nu(k ra) Y_nu(k rb) - J_nu(k rb) Y_nu(k ra)."""
-    f = lambda k: jv(nu, k * ra) * yv(nu, k * rb) - jv(nu, k * rb) * yv(nu, k * ra)
-    ks = np.linspace(0.5, 3.0, 200)
-    i = np.flatnonzero(np.diff(np.sign([f(k) for k in ks])))[0]
-    return brentq(f, ks[i], ks[i + 1], xtol=1e-14)**2 / 2
+    nu = abs(nu)
+    if not (0 < ra < rb < np.inf and nu < np.inf):
+        raise ValueError(f"ring_energy: needs 0 < ra < rb and a finite order, not ra = {ra}, rb = {rb}, nu = {nu}")
+
+    def f(k):
+        with np.errstate(all="ignore"):
+            return jv(nu, k * ra) * yv(nu, k * rb) - jv(nu, k * rb) * yv(nu, k * ra)
+
+    # Between these two lies the lowest k. With u = sqrt(r) R the ring is a box of width w
+    # under the potential (nu^2 - 1/4) / r^2. Below: the least of that potential, and the
+    # full disk r < rb, which is roomier (its lowest k rb is above 2.404 and sqrt(nu (nu + 2))).
+    # Above: the most of it, on the whole ring or on its outer half, which is tighter.
+    w, c, mid = rb - ra, nu**2 - 0.25, (ra + rb) / 2
+    low = max((np.pi / w)**2 + min(c / ra**2, c / rb**2), 2.404**2 / rb**2, nu * (nu + 2) / rb**2)
+    high = min((np.pi / w)**2 + max(c / ra**2, c / rb**2), (2 * np.pi / w)**2 + max(c / mid**2, c / rb**2))
+    low, high = 0.999 * np.sqrt(low), 1.001 * np.sqrt(high)
+    # Roots are more than 1 / rb apart, so steps a tenth of that cannot jump over a pair.
+    ks = np.linspace(low, high, 2 + int(10 * rb * (high - low)))
+    v = f(ks)
+    if not np.all(np.isfinite(v)):
+        raise ValueError(f"ring_energy: Bessel functions of order {nu} overflow for ra = {ra}, rb = {rb}")
+    at = np.flatnonzero(np.sign(v[1:]) != np.sign(v[:-1]))
+    if not at.size:
+        raise ValueError(f"ring_energy: no level found for nu = {nu}, ra = {ra}, rb = {rb}")
+    return brentq(f, ks[at[0]], ks[at[0] + 1], xtol=1e-14)**2 / 2
