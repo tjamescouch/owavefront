@@ -115,13 +115,14 @@ of order |m − α|.
 
 Chess sits on top of this solver. The 8×8 board is a potential landscape on the
 same cell-centred lattice as `sel/setup.sel`. Each piece is a localised
-excitation of a Schrödinger field. The picture is the same wave look as the
-live viewer and quantum golf: blue density on black, wavefronts from the phase,
-glyphs drawn on top.
+excitation of a Schrödinger field. The picture is drawn by
+[`viewer/view.mjs`](viewer/view.mjs), the same point-cloud renderer as the live
+page: 400,000 photon samples of `|ψ|²`, additive light, and the blue-to-white
+tone map. Glyphs are a thin overlay on top of that cloud.
 
 ```sh
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python qchess.py                         # human vs human
+.venv/bin/python qchess.py                         # human vs human, http://127.0.0.1:8766/
 .venv/bin/python qchess.py --black stockfish@2000  # you vs Stockfish
 .venv/bin/python qchess.py --white 'von Neumann' --white-engine stockfish@2000 \
     --black Tao --black-engine stockfish@2000      # engine vs engine

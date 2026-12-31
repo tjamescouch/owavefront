@@ -12,6 +12,8 @@ from qchess.match import Match
 
 HERE = pathlib.Path(__file__).resolve().parent
 VIEWER = HERE / "viewer"
+ROOT_VIEWER = HERE.parent / "viewer"
+SHARED = {"/view.mjs": ROOT_VIEWER / "view.mjs", "/solver.mjs": ROOT_VIEWER / "solver.mjs"}
 
 
 def pack_state(match):
@@ -44,6 +46,14 @@ def serve(match, host="127.0.0.1", port=8766):
             path = urlparse(self.path).path
             if path == "/api/state":
                 return self._json(pack_state(match))
+            if path in SHARED:
+                data = SHARED[path].read_bytes()
+                self.send_response(200)
+                self.send_header("content-type", "text/javascript")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if path in ("/", "/index.html"):
                 self.path = "/index.html"
             return super().do_GET()

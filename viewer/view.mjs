@@ -4,7 +4,7 @@
 //   const view = createView(device, canvas, {hold, onStop, points, capacity, brightness});
 //   view.show(run);        // and again with another run, any time
 //   view.points = n;       // up to capacity; view.brightness = gain (1 = as made)
-export function createView(device, canvas, {hold = null, onStop = null, points: shown = 400000, capacity = shown, brightness = 1} = {}) {
+export function createView(device, canvas, {hold = null, onStop = null, points: shown = 400000, capacity = shown, brightness = 1, live = true} = {}) {
 const N = capacity, STEPS_PER_SECOND = 96;
 let count = Math.min(shown, N), gain = brightness;
 let run = null, nx, ny, nz, Lx, Ly, Lz, dt, sz, solid, place, placeGroup;
@@ -120,24 +120,26 @@ function stop(why) {
 function frame(now) {
   requestAnimationFrame(frame);
   if (stopped || !run) return;
-  if (last !== null) owed += Math.min(.1, (now - last) / 1000) * STEPS_PER_SECOND;
-  last = now;
-  if (waiting > 2) { owed = Math.min(owed, 8); return; } // the GPU is behind: slow down, not pile up
-  let n = Math.min(Math.floor(owed), 8);
-  if (hold === null) n = Math.min(n, run.meta.steps - run.step);
-  owed -= n;
-  if (hold !== null) n = Math.min(8, +hold - run.step);
-  else if (run.step >= run.meta.steps && !waiting) { run.reset(); owed = 0; }   // once every step has been judged
-  if (n > 0) {
-    waiting++;
-    const was = run;                                     // a run replaced meanwhile is not this one's business
-    was.advance(n).then(() => {
-      if (was !== run) return;
-      waiting--;
-      if (!run.failed) return;
-      const {step, off} = run.failed;
-      stop(`stopped at step ${step}: inside + absorbed is ${off < Infinity ? 'off 1 by ' + off.toExponential(2) : 'not a number'}`);
-    }, e => { if (was === run) stop(`stopped: the ledger could not be read (${e.message})`); });
+  if (live) {
+    if (last !== null) owed += Math.min(.1, (now - last) / 1000) * STEPS_PER_SECOND;
+    last = now;
+    if (waiting > 2) { owed = Math.min(owed, 8); return; } // the GPU is behind: slow down, not pile up
+    let n = Math.min(Math.floor(owed), 8);
+    if (hold === null) n = Math.min(n, run.meta.steps - run.step);
+    owed -= n;
+    if (hold !== null) n = Math.min(8, +hold - run.step);
+    else if (run.step >= run.meta.steps && !waiting) { run.reset(); owed = 0; }   // once every step has been judged
+    if (n > 0) {
+      waiting++;
+      const was = run;                                     // a run replaced meanwhile is not this one's business
+      was.advance(n).then(() => {
+        if (was !== run) return;
+        waiting--;
+        if (!run.failed) return;
+        const {step, off} = run.failed;
+        stop(`stopped at step ${step}: inside + absorbed is ${off < Infinity ? 'off 1 by ' + off.toExponential(2) : 'not a number'}`);
+      }, e => { if (was === run) stop(`stopped: the ledger could not be read (${e.message})`); });
+    }
   }
 
   const w = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio)), h = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio));
@@ -173,7 +175,21 @@ function show(next) {
   placeGroup = group(place, pu, run.kernels.xsum.out, run.kernels.ysum.out, random, points, ...(solid ? [run.kernels.zsum.out] : []));
   owed = 0; last = null; waiting = 0; stopped = false;
 }
+function project(x, y, z, cssW, cssH) {
+  const asp = cssW / cssH, f = 2.4, D = 32 * zoom * Math.max(1, 1.5 / asp), near = 1, far = 200;
+  const c = Math.cos(yaw), s = Math.sin(yaw), C = Math.cos(pitch), S = Math.sin(pitch);
+  const V = [[c, 0, s], [S * s, C, -S * c], [-C * s, S, C * c]], A = far / (near - far);
+  const cx = f / asp * (V[0][0] * x + V[0][1] * y + V[0][2] * z);
+  const cy = f * (V[1][0] * x + V[1][1] * y + V[1][2] * z);
+  const cz = A * (V[2][0] * x + V[2][1] * y + V[2][2] * z) + (-A * D + near * A);
+  const cw = -(V[2][0] * x + V[2][1] * y + V[2][2] * z) + D;
+  return [(cx / cw + 1) * cssW / 2, (1 - cy / cw) * cssH / 2];
+}
 return {show, get run() { return run; }, get stopped() { return stopped; },
   get points() { return count; }, set points(n) { count = Math.max(1, Math.min(N, Math.round(n))); },
-  get brightness() { return gain; }, set brightness(g) { gain = g; }, get zoom() { return zoom; }};
+  get brightness() { return gain; }, set brightness(g) { gain = g; }, get zoom() { return zoom; },
+  set zoom(z) { zoom = Math.max(.25, Math.min(2.5, z)); },
+  get yaw() { return yaw; }, set yaw(v) { yaw = v; },
+  get pitch() { return pitch; }, set pitch(v) { pitch = Math.max(-1.57, Math.min(1.57, v)); },
+  project};
 }
