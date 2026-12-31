@@ -55,20 +55,18 @@ def program(params, *extra):
     return sel.Program("\n".join((HERE / "sel" / f).read_text() for f in files), data={"rz": 1.0, **params})
 
 
-def evolve(params, chunks, coarse=False):
-    """Yield (step, program, psi, inside, absorbed) at the start and after each
-    chunk of params['steps'] steps. The ledger is checked at every single step.
-    A grid under CELLS per packet wavelength raises Coarse, unless coarse is true."""
-    if not coarse:
-        check_grid(params)
-    prog = program(params)
+def _step_chunks(prog, params, chunks, psi0=None):
+    """Advance `psi0` (or `prog["psi0"]`) for `chunks` chunks, checking the probability
+    ledger at every single time step."""
     advance = prog.fn("advance")
-    psi, absorbed, n = prog["psi0"], 0.0, params["steps"]
-    stray = outside_band(np.asarray(psi), params)
+    prob = prog.fn("prob")
+    psi = np.asarray(prog["psi0"] if psi0 is None else psi0, float)
+    absorbed, n = 0.0, params["steps"]
+    stray = outside_band(psi, params)
     if stray > STRAY:
         warnings.warn(f"{stray:.1%} of the first state has in-plane wavenumbers outside {BAND[0]} to {BAND[1]}: "
-                      "the absorbing edges may send part of it back", stacklevel=2)
-    yield 0, prog, np.asarray(psi), float(prog.eval("prob(psi0)")), 0.0
+                      "the absorbing edges may send part of it back", stacklevel=3)
+    yield 0, psi, float(prob(psi)), 0.0
     for c in range(chunks):
         psi, inside, taken = advance(psi)
         total = inside + absorbed + np.concatenate([[0.0], np.cumsum(taken[:-1])])
@@ -76,7 +74,38 @@ def evolve(params, chunks, coarse=False):
         if bad.size:
             raise Drift(f"step {c * n + bad[0]}: inside + absorbed = {total[bad[0]]!r}")
         absorbed += float(np.sum(taken[:-1]))
-        yield (c + 1) * n, prog, psi, float(inside[-1]), absorbed
+        yield (c + 1) * n, np.asarray(psi), float(inside[-1]), absorbed
+
+
+def evolve(params, chunks, coarse=False):
+    """Yield (step, program, psi, inside, absorbed) at the start and after each
+    chunk of params['steps'] steps. The ledger is checked at every single step.
+    A grid under CELLS per packet wavelength raises Coarse, unless coarse is true."""
+    if not coarse:
+        check_grid(params)
+    prog = program(params)
+    for step, psi, inside, absorbed in _step_chunks(prog, params, chunks):
+        yield step, prog, psi, inside, absorbed
+
+
+def observe(params, chunks, coarse=False, psi0=None):
+    """Evolve with sel/observables.sel loaded, yielding
+    (step, program, psi, inside, absorbed, rmean, pmean, fmean) at step 0 and after
+    each chunk while checking the probability ledger at every single time step."""
+    if not coarse:
+        check_grid(params)
+    prog = program(params, "observables.sel")
+    expect = prog.fn("expect")
+    for step, psi, inside, absorbed in _step_chunks(prog, params, chunks, psi0=psi0):
+        rmean, pmean, fmean = expect(psi)
+        yield (step, prog, psi, inside, absorbed,
+               np.asarray(rmean, float), np.asarray(pmean, float), np.asarray(fmean, float))
+
+
+def current(prog, psi):
+    """Gauge-covariant probability current J = Im(psi* (grad - i A) psi), shape [3, nx, ny, nz],
+    evaluated by sel/observables.sel."""
+    return np.asarray(prog.fn("current")(psi), float)
 
 
 def run(params, chunks, coarse=False):

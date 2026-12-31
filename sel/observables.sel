@@ -1,0 +1,57 @@
+-- Gauge-covariant quantum observables on schrodinger.sel's grid and branch-cut gauge
+-- (units hbar = m = 1, enclosed flux alpha = Phi / Phi_0 with line integral 2 pi alpha):
+--   current(q)   probability current density J = Im(psi* (grad - i A) psi), [3, nx, ny, nz]
+--   rmean(q)     position expectation <r> = int r |psi|^2 dV
+--   pmean(q)     kinematic momentum expectation <p - A> = int J dV
+--   fmean(q)     mechanical wall-force expectation -<grad V> = -int (grad V) |psi|^2 dV
+--   expect(q)    (rmean(q), pmean(q), fmean(q)) for Ehrenfest trajectory checks
+
+-- Exact derivative of the hard-wall sine basis sb(n) on the interior grid:
+-- d/ds sin(pi (m + 1) (s + L / 2) / L) = (pi (m + 1) / L) cos(pi (m + 1) (s + L / 2) / L).
+cb(n)[i: 0..n-1, m: 0..n-1] = sqrt(2 / (n + 1)) cos(pi (i + 1) (m + 1) / (n + 1))
+kd(n, L)[i: 0..n-1, j: 0..n-1] = +[m: 0..n-1] (C[i, m] (pi (m + 1) / L) S[j, m])
+  where C = cb(n)
+        S = sb(n)
+
+Dx = kd(nx, Lx)
+Dy = kd(ny, Ly)
+Dz = (nz > 1) * kd(nz, Lz)
+
+gradx(q)[r, i, j, k] = +[l] (Dx[i, l] q[r, l, j, k])
+grady(q)[r, i, j, k] = +[l] (Dy[j, l] q[r, i, l, k])
+gradz(q)[r, i, j, k] = +[l] (Dz[k, l] q[r, i, j, l])
+
+-- Across the gauge cut (x > 0, y = 0), psi jumps by exp(2 pi i alpha). Multiplying by
+-- G* = Gc - i Gs = turn(Gc, Gs, q) unwinds that jump on every column x_i before d/dy,
+-- and |G|^2 = 1 leaves Im((G* psi)* d_y (G* psi)) = Im(psi* (d_y - i A_y) psi).
+unwound(q) = turn(Gc, Gs, q)
+
+jx(q)[i, j, k] = q[0, i, j, k] gradx(q)[1, i, j, k] - q[1, i, j, k] gradx(q)[0, i, j, k]
+jy(q)[i, j, k] = u[0, i, j, k] du[1, i, j, k] - u[1, i, j, k] du[0, i, j, k]
+  where u = unwound(q)
+        du = grady(u)
+jz(q)[i, j, k] = q[0, i, j, k] gradz(q)[1, i, j, k] - q[1, i, j, k] gradz(q)[0, i, j, k]
+
+current(q) = [jx(q), jy(q), jz(q)]
+
+rmean(q) = [dV (+[i, j, k] (x[i] rho[i, j, k])),
+            dV (+[i, j, k] (y[j] rho[i, j, k])),
+            dV (+[i, j, k] (z[k] rho[i, j, k]))]
+  where rho = density(q)
+
+pmean(q) = [dV (+[i, j, k] jx(q)[i, j, k]),
+            dV (+[i, j, k] jy(q)[i, j, k]),
+            dV (+[i, j, k] jz(q)[i, j, k])]
+
+-- For V(r) = Vt / (1 + exp((r - a) / soft)), -dV/dr = V (Vt - V) / (Vt soft) without exp overflow.
+rad[i, j] = max(sqrt(x[i]^2 + y[j]^2), 1e-30)
+vr[i, j] = V[i, j] (Vt - V[i, j]) / (max(abs(Vt), 1e-30) soft rad[i, j])
+fx[i, j] = vr[i, j] x[i]
+fy[i, j] = vr[i, j] y[j]
+
+fmean(q) = [dV (+[i, j, k] (fx[i, j] rho[i, j, k])),
+            dV (+[i, j, k] (fy[i, j] rho[i, j, k])),
+            0.0]
+  where rho = density(q)
+
+expect(q) = (rmean(q), pmean(q), fmean(q))

@@ -4,8 +4,8 @@ browser-native 3d time-dependent schrödinger wave-propagation solver for the ah
 
 ## components
 
-- [solver](components/solver.md) - 2d and 3d quantum wave propagation, ring ground-state solver, and probability ledger
-- [reference-oracle](components/reference-oracle.md) - independent analytical partial-wave and bessel-root solutions plus verified example gallery
+- [solver](components/solver.md) - 2d and 3d quantum wave propagation, gauge-covariant current and ehrenfest observables, ring ground-state solver, and probability ledger
+- [reference-oracle](components/reference-oracle.md) - independent analytical partial-wave state, current, and expectation oracles, bessel-root ring energies, and verified example gallery
 - [browser-compiler](components/browser-compiler.md) - shader precompiler, in-tab program splitter, film exporter, and static site builder
 - [point-cloud-viewer](components/point-cloud-viewer.md) - live gpu stepper, inverse-cdf point-cloud renderer, volumetric slicer, film player, repl, and parity checker
 - [quantum-golf](components/quantum-golf.md) - one-hole game played with a live wave, measured by an unbiased draw from it

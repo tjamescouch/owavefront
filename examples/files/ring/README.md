@@ -10,25 +10,28 @@ functions, and it is solved for m = 0 and m = 1 at 21 fluxes from 0 to 1.
 E_m(\alpha)=\min_{R}\int_{r_a}^{r_b}\Big(\tfrac12 r\,R'(r)^2+\tfrac{(m-\alpha)^2}{2r}R(r)^2\Big)dr\quad\text{s.t.}\quad\int_{r_a}^{r_b} r\,R(r)^2\,dr=1
 ```
 
-The program is the repo's [`sel/ground.sel`](../../../sel/ground.sel), not a
-copy; the example only changes `alpha`:
+The program is the repo's [`sel/ground.sel`](../../../sel/ground.sel) (written in
+$t = \ln r$ so thin inner walls are resolved uniformly), not a copy; the example
+only changes `alpha`:
 
 ```math
 \begin{aligned}
-\mathrm{still}&=\arg\min_{v_0}\ \mathrm{energy}(v_0,0)\quad\text{s.t.}\quad\int_{r_a}^{r_b}r\,R_0(v_0)(r)^2\,dr=1 \\
-\mathrm{turning}&=\arg\min_{v_1}\ \mathrm{energy}(v_1,1)\quad\text{s.t.}\quad\int_{r_a}^{r_b}r\,R_0(v_1)(r)^2\,dr=1 \\
-\mathrm{energy}(v,m)&=\int_{r_a}^{r_b}\Big(0.5\,r\,\mathrm{dR}(v)(r)^2+\frac{0.5\,(m-\alpha)^2\,R_0(v)(r)^2}{r}\Big)\,dr \\
-R_0(v)(r)&=(r-r_a)(r_b-r)\,v(r),\qquad \mathrm{dR}(v)(r)=\frac{d}{dr}R_0(v)(r)
+t_a &= \ln r_a,\qquad t_b = \ln r_b,\qquad R_0(v)(t) = (t - t_a)(t_b - t)\,v(t),\qquad \mathrm{dR}(v)(t) = \frac{d}{dt}R_0(v)(t) \\
+\mathrm{energy}(v,m) &= \int_{t_a}^{t_b}\Big(0.5\,\mathrm{dR}(v)(t)^2 + 0.5\,(m-\alpha)^2\,R_0(v)(t)^2\Big)\,dt \\
+\mathrm{still} &= \arg\min_{v_0}\ \mathrm{energy}(v_0,0)\quad\text{s.t.}\quad\int_{t_a}^{t_b}e^{2t}\,R_0(v_0)(t)^2\,dt=1 \\
+\mathrm{turning} &= \arg\min_{v_1}\ \mathrm{energy}(v_1,1)\quad\text{s.t.}\quad\int_{t_a}^{t_b}e^{2t}\,R_0(v_1)(t)^2\,dt=1
 \end{aligned}
 ```
 
 ```sel
-R0(v) = \r. (r - ra) (rb - r) v(r)
-dR(v) = \r. '[r] R0(v)(r)
-energy(v, m) = int[r: ra..rb] (0.5 r dR(v)(r)^2 + 0.5 (m - alpha)^2 R0(v)(r)^2 / r)
+ta = log(ra)
+tb = log(rb)
+R0(v) = \t. (t - ta) (tb - t) v(t)
+dR(v) = \t. '[t] R0(v)(t)
+energy(v, m) = int[t: ta..tb] (0.5 dR(v)(t)^2 + 0.5 (m - alpha)^2 R0(v)(t)^2)
 
-still = @[v0: R -> R] energy(v0, 0) st int[r: ra..rb] r R0(v0)(r)^2 = 1
-turning = @[v1: R -> R] energy(v1, 1) st int[r: ra..rb] r R0(v1)(r)^2 = 1
+still = @[v0: R -> R] energy(v0, 0) st int[t: ta..tb] exp(2 t) R0(v0)(t)^2 = 1
+turning = @[v1: R -> R] energy(v1, 1) st int[t: ta..tb] exp(2 t) R0(v1)(t)^2 = 1
 
 still via eigen disc v0: cheb(24)
 turning via eigen disc v1: cheb(24)
