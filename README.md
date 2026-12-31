@@ -111,6 +111,63 @@ of order |m − α|.
 
 **Specification.** Product architecture and component contracts live in [`owl/product.md`](owl/product.md) (part of the [omnicompile](https://github.com/tjamescouch/omnicompile) ecosystem).
 
+## Quantum chess
+
+Chess sits on top of this solver. The 8×8 board is a potential landscape on the
+same cell-centred lattice as `sel/setup.sel`. Each piece is a localised
+excitation of a Schrödinger field. The picture is the same wave look as the
+live viewer and quantum golf: blue density on black, wavefronts from the phase,
+glyphs drawn on top.
+
+```sh
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python qchess.py                         # human vs human
+.venv/bin/python qchess.py --black stockfish@2000  # you vs Stockfish
+.venv/bin/python qchess.py --white 'von Neumann' --white-engine stockfish@2000 \
+    --black Tao --black-engine stockfish@2000      # engine vs engine
+.venv/bin/python qchess.py --labels life           # life-board names
+.venv/bin/python qchess.py --film                  # exhibition film
+.venv/bin/pytest -s tests/test_chess.py
+```
+
+The page needs WebGPU. Click a piece, then a square. Stockfish, when used,
+only picks the intended classical move; the lattice decides where the packet
+is found. `von Neumann` and `Tao` are labels on Stockfish at Elo 2000, not
+those people playing.
+
+### How the physics works
+
+`lattice.py` is the same Strang splitting as `sel/schrodinger.sel`: half a
+potential kick, the exact sine-basis kinetic step, half a potential kick, then
+the absorbing edges. On a shared free packet it matches SEL to about `1e-13`.
+It exists because chess needs a potential that changes with the pieces, and
+SEL's compiled flux-tube program does not. Units are `ħ = m = 1`. The ledger
+holds `inside + absorbed = 1`.
+
+A move injects momentum toward the target and deepens a well there. Other
+pieces are finite Gaussian barriers, so a packet can tunnel; the transmission
+is whatever the evolution produces. A split move prepares two momentum
+components and a beam-splitter ridge, so amplitude sits on more than one
+square. Glyphs follow the packet expectation, with extra glyphs on lobes
+weighted by `|ψ|²`. Capture is an interaction vertex: the two packets form a
+joint occupation table, a glowing link shows the correlation, and one Born
+draw collapses both. Measurement integrates `|ψ|²` over squares (plus the
+absorbed weight) and uses a seeded RNG.
+
+Classical chess decides which intents are legal. After the wave is measured,
+the piece is placed on the square where it was found.
+
+### Approximations
+
+This is a true lattice Schrödinger evolution of each moving excitation. It is
+not a second-quantised field of identical particles, and it is not a full
+many-body wavefunction on `64^N` configurations. Resting pieces stay as
+packets on their squares. Entanglement is a two-quantum occupation model, not
+the 4D two-particle wave. The displayed field is the sum of the living
+excitations, which is a picture of distinguishable packets. Target wells and
+the beam-splitter ridge are real potentials in the same equation; they are
+how a move steers the wave.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
