@@ -12,10 +12,11 @@ canvas:active{cursor:grabbing}
 <script type="module">
 // The Schrodinger equation, solved here as it is drawn: ?run=flux-0.5 (default),
 // flux-0 or full-3d. Without WebGPU the precomputed film plays instead.
-// S opens the settings (settings.mjs); nothing else is on the screen.
+// S opens the settings (settings.mjs); a one-line caption fades after a few seconds and
+// nothing else is on the screen.
 import {openDevice, openRun} from './solver.mjs';
 import {createView} from './view.mjs';
-import {settings, notice, RUNS, MAX_POINTS} from './settings.mjs';
+import {settings, notice, caption, says, RUNS, MAX_POINTS} from './settings.mjs';
 const query = new URLSearchParams(location.search);
 const canvas = document.querySelector('canvas');
 let view = null;
@@ -34,6 +35,7 @@ const run = await openRun(device, 'live/' + s.run).catch(e => {
 view = createView(device, canvas, {hold: query.get('step'),   // ?step=n stops there, for checking
   points: s.points, capacity: MAX_POINTS, brightness: s.brightness});
 view.show(run);
+if (!query.has('step')) caption(says(s.run !== 'flux-0'));
 window.owavefront = run;                                 // for the console
 window.owavefrontView = view;
 </script>

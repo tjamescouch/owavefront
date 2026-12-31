@@ -34,7 +34,8 @@ wave ([how it works](examples/golf/README.md)).
 
 Drag to orbit, scroll (or pinch) to zoom. **S** opens the settings: which run, live
 solve or film, how many points, brightness. They are kept in the browser, and `?run=`
-in the address wins. Esc or S closes them; nothing else is on the screen, unless a run or
+in the address wins. Esc or S closes them. A one-line caption says what
+you are looking at, then fades; nothing else is on the screen, unless a run or
 a film cannot be shown: then the page says why.
 
 `run.py` serves the film from your own machine on 127.0.0.1 only. The public site is

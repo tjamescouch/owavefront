@@ -22,6 +22,6 @@
 
 ## presentation and serving
 
-- keep `viewer/index.html` and `viewer/film.html` free of persistent on-screen chrome; display only the point cloud on black unless the user opens the `S` settings dialog
+- keep `viewer/index.html` and `viewer/film.html` free of persistent on-screen chrome; display only the point cloud on black, apart from a one-line caption that fades after `15` seconds, unless the user opens the `S` settings dialog
 - bind the local preview http server in `run.py` strictly to `127.0.0.1` without reverse-dns hostname lookups so local previewing never exposes external ports
 - refuse to write `_site/` in `site.py` whenever any viewer page, live run, repl compiler asset, `flux-0.5` film, or `examples/files/film.mp4` clip is missing

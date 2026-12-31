@@ -13,8 +13,9 @@ canvas:active{cursor:grabbing}
 // Each point owns fixed random numbers (u, v, w). Every frame they are pushed through
 // the inverse distribution of |psi|^2 -- x, then y given x, then z given x and y -- so
 // the cloud is an exact sample of the density at all times, and moves without flicker.
-// S opens the settings (settings.mjs); nothing else is on the screen.
-import {settings, notice, MAX_POINTS} from './settings.mjs';
+// S opens the settings (settings.mjs); a one-line caption fades after a few seconds and
+// nothing else is on the screen.
+import {settings, notice, caption, says, MAX_POINTS} from './settings.mjs';
 const N = MAX_POINTS, FPS = 24;
 // The films are SEL's full 3D solves (run.py): flux-0.5 and flux-0. ?film= still works.
 const FILMS = {'flux-0.5': 'flux-0.5', 'flux-0': 'flux-0', 'full-3d': 'flux-0.5'};
@@ -37,6 +38,7 @@ if (!gl.getExtension('EXT_color_buffer_float')) stop('The film needs to draw in 
 const meta = await fetch(film + '/meta.json').then(r => r.ok ? r.json() : null).catch(() => null);
 if (!meta) stop(`There is no film called “${film.slice(5)}” here. ` + (have?.length ? 'The films are:' : 'run.py solves one.'),
   (have ?? []).map(f => [f, 'film.html?run=' + f]));
+if (!new URLSearchParams(location.search).has('frame')) caption(says(film !== 'film/flux-0'));
 const [nx, ny, nz] = meta.shape, total = nx * ny * nz;
 
 const VS = `#version 300 es
