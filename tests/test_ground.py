@@ -69,3 +69,15 @@ def test_energy(alpha):
         assert (still.objective < turning.objective) == (alpha < 0.5)
     else:
         assert abs(still.objective - turning.objective) < 1e-9
+
+
+def test_ring_readme_quotes_the_ground_program():
+    """The example page claims to quote sel/ground.sel; keep the two in step."""
+    readme = (pathlib.Path(__file__).parent.parent / "examples" / "files" / "ring" / "README.md").read_text()
+    quoted = readme.split("```sel\n", 1)[1].split("```", 1)[0]
+    source = SRC.read_text()
+    for line in quoted.splitlines():
+        if line.strip():
+            assert line in source, line
+    assert "ta = log(ra)" in quoted
+    assert "R0(v) = \\r." not in quoted
