@@ -189,6 +189,15 @@ test('a caption says what the wave is, lets a drag through, and fades', async ()
   await page.close();
 });
 
+test('a GPU that is lost while the run plays gives way to the film', async () => {
+  const page = await chrome.open(site.url + 'index.html?run=steady', {...SMALL, before: `const ask = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...a) { return globalThis.lentDevice = await ask.apply(this, a); };`});
+  await page.until('window.owavefront && !!lentDevice');
+  await page.run('lentDevice.destroy()');
+  assert.match(await page.until(`location.pathname.endsWith('/film.html') && location.search`), /run=steady/);
+  await page.close();
+});
+
 test('the REPL offers the film when there is no WebGPU', async () => {
   const page = await chrome.open(site.url + 'repl.html', {before: 'delete Navigator.prototype.gpu;'});
   assert.match(await page.until(`document.querySelector('#status a')?.href`), /\/film\.html$/);
