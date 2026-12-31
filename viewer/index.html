@@ -11,7 +11,7 @@ canvas:active{cursor:grabbing}
 <canvas aria-label="Probability density of an electron passing a flux tube; drag to orbit, scroll to zoom"></canvas>
 <script type="module">
 // The Schrodinger equation, solved here as it is drawn: ?run=flux-0.5 (default),
-// flux-0 or full-3d. Without WebGPU the precomputed film plays instead.
+// flux-0 or full-3d. Without WebGPU, or if the GPU is lost, the precomputed film plays instead.
 // S opens the settings (settings.mjs); a one-line caption fades after a few seconds and
 // nothing else is on the screen.
 import {openDevice, openRun} from './solver.mjs';
@@ -25,7 +25,10 @@ if (s.mode === 'film') await new Promise(() => {});        // on its way to the 
 const device = await openDevice().catch(() => null);
 if (!device) { location.replace('film.html?run=' + s.run); await new Promise(() => {}); }
 device.onuncapturederror = e => console.error(e.error.message);
-device.lost.then(e => console.error('the GPU was lost: ' + e.message));
+device.lost.then(e => {                                  // a GPU that gives up mid-run: the film, not a black screen
+  console.error('the GPU was lost: ' + e.message);
+  location.replace('film.html?run=' + s.run);
+});
 const run = await openRun(device, 'live/' + s.run).catch(e => {
   notice(s.run in RUNS ? `The run ${s.run} could not be opened (${e.message}). live.py writes its files.`
     : `There is no run called “${s.run}”. The runs are:`,

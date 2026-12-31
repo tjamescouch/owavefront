@@ -53,7 +53,7 @@ SEL2METAL=/path/to/sel2metal .venv/bin/python live.py    # writes viewer/live/
 It needs a sel2metal whose `emit --target wgsl` has `--plan`. The default page solves
 in 2D and spreads the points along the tube by the exact free Gaussian, which for a
 straight tube is the 3D answer; `full-3d` solves all three dimensions. `check.html`
-compares the browser's wave with SEL's. A browser without WebGPU plays the film.
+compares the browser's wave with SEL's. A browser without WebGPU, or one that loses its GPU during a run, plays the film.
 
 **The REPL.** `viewer/repl.html` is an editor next to the point cloud. Edit the whole
 program (the numbers, `setup.sel`, `schrodinger.sel`, `live.sel`), press Ctrl+Enter
