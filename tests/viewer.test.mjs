@@ -169,6 +169,26 @@ for (const [what, [path, first, says]] of Object.entries(GONE)) {
   });
 }
 
+test('a caption says what the wave is, lets a drag through, and fades', async () => {
+  const note = `document.querySelector('[role=note]')`;
+  for (const [run, says] of [['steady', /magnetism still shifts it/], ['flux-0', /no magnetism inside/]]) {
+    const page = await chrome.open(site.url + 'blank.html', {width: 375, height: 700});
+    await page.until('document.title === "blank"');
+    const got = await page.run(`(async () => { const {caption, says} = await import('./settings.mjs');
+      const set = window.setTimeout, due = []; window.setTimeout = (f, ms) => due.push([f, ms]);
+      caption(says(${run !== 'flux-0'})); const p = ${note}, text = p.textContent, b = p.getBoundingClientRect();
+      const inside = b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, through = getComputedStyle(p).pointerEvents;
+      const wait = due[0][1]; due.shift()[0](); due.shift()[0](); window.setTimeout = set;
+      return {text, inside, through, wait, gone: !${note}}; })()`);
+    assert.match(got.text, says);
+    assert.deepEqual([got.inside, got.through, got.wait, got.gone], [true, 'none', 15000, true]);
+    await page.close();
+  }
+  const page = await chrome.open(site.url + 'index.html?run=steady', SMALL);
+  assert.match(await page.until(`${note}?.textContent`), /One electron/);
+  await page.close();
+});
+
 test('the REPL offers the film when there is no WebGPU', async () => {
   const page = await chrome.open(site.url + 'repl.html', {before: 'delete Navigator.prototype.gpu;'});
   assert.match(await page.until(`document.querySelector('#status a')?.href`), /\/film\.html$/);

@@ -49,6 +49,24 @@ export function notice(text, runs = []) {
   document.body.append(p);
 }
 
+// caption(text) says in one line what the cloud is, then fades, so the screen is the
+// point cloud alone again. It takes no clicks: a drag that starts on it still orbits.
+export const CAPTION_SECONDS = 15;
+export function caption(text) {
+  const p = document.createElement('p');
+  p.setAttribute('role', 'note');
+  p.style.cssText = 'position:fixed;left:0;right:0;bottom:max(24px,env(safe-area-inset-bottom));margin:0 auto;padding:0 20px;box-sizing:border-box;' +
+    'max-width:60em;text-align:center;text-wrap:balance;color:#cde;font:15px/1.5 ui-monospace,Menlo,monospace;text-shadow:0 0 6px #000,0 0 6px #000;' +
+    'pointer-events:none;transition:opacity 1.5s';
+  p.textContent = text;
+  document.body.append(p);
+  setTimeout(() => { p.style.opacity = 0; setTimeout(() => p.remove(), 1500); }, CAPTION_SECONDS * 1000);
+}
+// what the run shows, for someone who has not read the README
+export const says = flux => 'One electron, drawn as a wave: it splits around a ' + (flux
+  ? 'magnetic tube it can never touch, and the magnetism still shifts it.'
+  : 'tube it can never touch. This tube has no magnetism inside.');
+
 // The address of the page that shows these settings. A run that is only a film has no live page.
 export function address(s) {
   const q = new URLSearchParams(location.search);
