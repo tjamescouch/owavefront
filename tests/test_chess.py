@@ -141,3 +141,11 @@ def test_interference_demo_norm():
     field, frames = interference_demo(1)
     assert abs(field.prob() + field.absorbed - 1) < 1e-8
     assert len(frames) == 8
+
+
+def test_viewer_drags_a_piece_of_the_side_to_move():
+    src = open(os.path.join(ROOT, "qchess", "viewer", "game.mjs")).read()
+    assert "kind: piece ? 'piece' : 'orbit'" in src
+    assert "uciFor(gesture.from.name, sq.name)" in src
+    assert "legalFrom(selected.name)" in src
+    assert "to move" in src
