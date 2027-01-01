@@ -180,9 +180,10 @@ class QuantumBoard:
 
     def flight_steps(self, distance, knight=False):
         speed = 3.8 if knight else 3.2
-        # Calibrated so a two-square pawn push peaks on the target square.
-        t = max(0.28, 0.62 * distance / 2.0)
-        return max(24, int(round(t / DT)))
+        # Free flight would take distance/speed. The target well speeds the
+        # packet, so stop early enough that a two-square push peaks on target.
+        t = max(0.24, 0.85 * distance / speed)
+        return max(20, int(round(t / DT)))
 
     def evolve_mover(self, exc, V, steps):
         for _ in range(steps):
@@ -273,6 +274,7 @@ class QuantumBoard:
         vf, vr = divmod(v_cell, 8)
         event = {
             "kind": "capture",
+            "intended": move.uci(),
             "move": move.uci(),
             "attacker_found": algebraic(af, ar),
             "victim_found": algebraic(vf, vr),
@@ -285,12 +287,10 @@ class QuantumBoard:
             victim.alive = False
             self._commit_classical(move, attacker, af, ar)
         else:
-            # Failed capture: attacker returns, victim stays, unless attacker landed on an empty square.
-            if self.at_square(af, ar) in (None, attacker) and (af, ar) != (attacker.file, attacker.rank):
-                # Treat as a miss: piece returns, classical board unchanged.
-                pass
+            # Failed capture: both pieces return, and the measured attempt still ends the turn.
             attacker.place()
             victim.place()
+            self._advance_clocks()
         attacker.partner = victim.partner = None
         self.flying = None
         self.last_event = event
@@ -302,11 +302,12 @@ class QuantumBoard:
         lost = exc.field.absorbed
         weights = np.append(probs.ravel(), lost)
         idx = self.rng.choice(weights)
-        event = {"kind": "measure", "lost": lost, "probs": probs.tolist()}
+        event = {"kind": "measure", "lost": lost, "probs": probs.tolist(),
+                 "intended": intended.uci() if intended is not None else None}
         if idx is None or idx == 64:
             event["found"] = None
             event["outcome"] = "absorbed"
-            exc.place()
+            self._return_and_pass(exc)
             self.flying = None
             self.last_event = event
             self.history.append(event)
@@ -314,6 +315,7 @@ class QuantumBoard:
         file, rank = divmod(idx, 8)
         event["found"] = algebraic(file, rank)
         occupant = self.at_square(file, rank)
+        origin = (exc.file, exc.rank)
         if intended is not None:
             to_f, to_r = chess.square_file(intended.to_square), chess.square_rank(intended.to_square)
             if (file, rank) == (to_f, to_r) and (occupant is None or occupant.pid == exc.pid):
@@ -329,15 +331,19 @@ class QuantumBoard:
                     event["outcome"] = "tunnel-capture"
                     event["kind"] = "capture"
                 else:
-                    exc.place()
+                    self._return_and_pass(exc)
                     event["outcome"] = "blocked"
             elif occupant is None or occupant.pid == exc.pid:
                 # Quantum outcome: the packet was found on an empty square.
                 # Classical rules judged the intent; the lattice decides where it landed.
-                self._relocate(exc, file, rank, promotion=intended.promotion)
-                event["outcome"] = "scattered" if (file, rank) != (to_f, to_r) else "arrived"
+                if (file, rank) == origin:
+                    self._return_and_pass(exc)
+                    event["outcome"] = "held"
+                else:
+                    self._relocate(exc, file, rank, promotion=intended.promotion)
+                    event["outcome"] = "scattered" if (file, rank) != (to_f, to_r) else "arrived"
             else:
-                exc.place()
+                self._return_and_pass(exc)
                 event["outcome"] = "friendly-block"
         else:
             # Free measurement of a superposed piece: collapse to the found square if empty.
@@ -346,14 +352,17 @@ class QuantumBoard:
                 from_sq = chess.square(exc.file, exc.rank)
                 to_sq = chess.square(file, rank)
                 trial = chess.Move(from_sq, to_sq)
-                if self.classical.is_legal(trial):
+                if (file, rank) == origin:
+                    self._return_and_pass(exc)
+                    event["outcome"] = "held"
+                elif self.classical.is_legal(trial):
                     self._commit_classical(trial, exc, file, rank)
                     event["outcome"] = "collapsed"
                 else:
-                    exc.place()
-                    event["outcome"] = "collapsed-return"
+                    self._relocate(exc, file, rank)
+                    event["outcome"] = "scattered"
             else:
-                exc.place()
+                self._return_and_pass(exc)
                 event["outcome"] = "collapsed-blocked"
         self.flying = None
         self.last_event = event
@@ -379,9 +388,24 @@ class QuantumBoard:
         piece = self.classical.piece_at(from_sq)
         self.classical.remove_piece_at(from_sq)
         self.classical.set_piece_at(to_sq, chess.Piece(promotion or piece.piece_type, piece.color))
+        self._advance_clocks(reset_halfmove=True)
+        self._spawn_from_classical()
+
+    def _return_and_pass(self, exc):
+        """Leave the piece on its origin square and end the turn."""
+        exc.place()
+        self._advance_clocks()
+
+    def _advance_clocks(self, reset_halfmove=False):
+        black_moved = self.classical.turn == chess.BLACK
         self.classical.turn = not self.classical.turn
         self.classical.ep_square = None
-        self._spawn_from_classical()
+        if reset_halfmove:
+            self.classical.halfmove_clock = 0
+        else:
+            self.classical.halfmove_clock += 1
+        if black_moved:
+            self.classical.fullmove_number += 1
 
     def _commit_classical(self, move, exc, file, rank):
         if move.promotion is None and exc.piece_type == chess.PAWN and rank in (0, 7):

@@ -28,13 +28,36 @@ view.show(run);
 view.zoom = 0.48;   // the chess box is 16 wide; stock's camera is set for a 32-wide box
 const hud = $('hud'), ink = hud.getContext('2d');
 let selected = null, drag = null, busy = false;
+const shown = new Map();
 
 function stamp(s) {
-  return JSON.stringify([s.fen, s.turn, s.flying, s.event, (s.glyphs || []).map(g => [g.id, g.file, g.rank])]);
+  return JSON.stringify([s.fen, s.turn, s.flying, s.event, (s.glyphs || []).map(g => [g.id, g.file, g.rank, g.x, g.y])]);
 }
 
 function upload(state) {
   run.upload(Float32Array.from(state.psi_re), Float32Array.from(state.psi_im));
+}
+
+function take(next) {
+  const prev = new Map((state.glyphs || []).map(g => [g.id, shown.get(g.id) || g]));
+  state = next;
+  upload(state);
+  for (const g of state.glyphs) {
+    const was = prev.get(g.id);
+    shown.set(g.id, {x: was ? was.x : g.x, y: was ? was.y : g.y});
+  }
+  if (selected && !ownPiece(selected)) selected = null;
+  $('tip').classList.remove('err');
+}
+
+function tipFrom(ev) {
+  if (!ev) return 'Drag a piece, or click a piece and then a square';
+  const bits = [];
+  if (ev.intended) bits.push(ev.intended);
+  if (ev.outcome || ev.kind) bits.push(ev.outcome || ev.kind);
+  if (ev.found) bits.push('found ' + ev.found);
+  else if (ev.attacker_found) bits.push('found ' + ev.attacker_found);
+  return bits.join(' · ') || 'Drag a piece, or click a piece and then a square';
 }
 
 function say(text, err = false) {
@@ -72,10 +95,9 @@ async function play(uci) {
   }
   try {
     busy = true;
-    state = await api('/api/move', {uci});
-    upload(state);
+    take(await api('/api/move', {uci}));
     selected = null;
-    say(state.event ? (state.event.outcome || state.event.kind) : 'Drag a piece, or click a piece and then a square');
+    say(tipFrom(state.event));
   } catch (err) {
     say(String(err.message || err), true);
   } finally {
@@ -160,21 +182,13 @@ addEventListener('keydown', async e => {
   if (e.key === 'm' || e.key === ' ') {
     e.preventDefault();
     busy = true;
-    try {
-      state = await api('/api/measure', {});
-      upload(state);
-    } finally {
-      busy = false;
-    }
+    try { take(await api('/api/measure', {})); }
+    finally { busy = false; }
   }
   if (e.key === 'e') {
     busy = true;
-    try {
-      state = await api('/api/engine', {});
-      upload(state);
-    } finally {
-      busy = false;
-    }
+    try { take(await api('/api/engine', {})); }
+    finally { busy = false; }
   }
 });
 
@@ -207,9 +221,14 @@ function overlay() {
   }
   const scale = Math.max(16, 0.55 * Math.hypot(...toScreen(1, 0).map((v, i) => v - toScreen(0, 0)[i])));
   for (const g of state.glyphs) {
+    const pose = shown.get(g.id) || {x: g.x, y: g.y};
+    pose.x += (g.x - pose.x) * 0.18;
+    pose.y += (g.y - pose.y) * 0.18;
+    shown.set(g.id, pose);
     const lobes = g.lobes.length ? g.lobes : [{x: g.x, y: g.y, p: g.norm}];
+    const dx = pose.x - g.x, dy = pose.y - g.y;
     for (const lobe of lobes) {
-      const at = toScreen(lobe.x, lobe.y);
+      const at = toScreen(lobe.x + dx, lobe.y + dy);
       ink.globalAlpha = Math.max(.25, Math.min(1, lobe.p * 1.4));
       ink.font = `${scale}px "DejaVu Sans", "Noto Sans Symbols", serif`;
       ink.textAlign = 'center'; ink.textBaseline = 'middle';
@@ -235,10 +254,10 @@ function overlay() {
   }
   const ev = state.event;
   $('side').textContent = `${state.turn} to move` + (state.check ? ' · check' : '') + (state.over ? ` · ${state.result}` : '');
-  if (ev && !$('tip').classList.contains('err')) say(ev.outcome || ev.kind || 'Drag a piece, or click a piece and then a square');
+  if (ev && !$('tip').classList.contains('err')) say(tipFrom(ev));
 }
 
-upload(state);
+take(state);
 function frame() {
   requestAnimationFrame(frame);
   fit();
@@ -249,12 +268,7 @@ async function poll() {
   if (busy) return;
   try {
     const next = await api('/api/state');
-    if (stamp(next) !== stamp(state)) {
-      state = next;
-      upload(state);
-      if (selected && !ownPiece(selected)) selected = null;
-      $('tip').classList.remove('err');
-    }
+    if (stamp(next) !== stamp(state)) take(next);
   } catch (err) {
     say(String(err.message || err), true);
   }

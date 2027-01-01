@@ -1,0 +1,23 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /agent/repos/owavefront
+collecting ... collected 15 items
+
+tests/test_chess.py::test_lattice_matches_sel_free_packet PASSED         [  6%]
+tests/test_chess.py::test_norm_conservation_with_absorber PASSED         [ 13%]
+tests/test_chess.py::test_energy_nearly_conserved_without_absorber PASSED [ 20%]
+tests/test_chess.py::test_tunneling_matches_rectangular_barrier PASSED   [ 26%]
+tests/test_chess.py::test_born_rule_sampling_statistics PASSED           [ 33%]
+tests/test_chess.py::test_deterministic_replay PASSED                    [ 40%]
+tests/test_chess.py::test_split_puts_amplitude_on_two_squares PASSED     [ 46%]
+tests/test_chess.py::test_interference_demo_norm PASSED                  [ 53%]
+tests/test_chess.py::test_two_square_push_peaks_on_the_target PASSED     [ 60%]
+tests/test_chess.py::test_origin_landing_passes_the_turn_and_reports_held PASSED [ 66%]
+tests/test_chess.py::test_blocked_landing_returns_the_piece_and_passes_the_turn PASSED [ 73%]
+tests/test_chess.py::test_friendly_block_and_absorbed_also_pass_the_turn PASSED [ 80%]
+tests/test_chess.py::test_legal_intent_always_changes_the_turn PASSED    [ 86%]
+tests/test_chess.py::test_viewer_polls_state_after_load PASSED           [ 93%]
+tests/test_chess.py::test_off_target_landing_keeps_a_consistent_board_and_fen PASSED [100%]
+
+============================= 15 passed in 18.04s ==============================
