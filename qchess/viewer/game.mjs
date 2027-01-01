@@ -27,10 +27,82 @@ const view = createView(device, $('field'), {live: false, points: 400000, capaci
 view.show(run);
 view.zoom = 0.48;   // the chess box is 16 wide; stock's camera is set for a 32-wide box
 const hud = $('hud'), ink = hud.getContext('2d');
-let selected = null, drag = null;
+let selected = null, drag = null, busy = false;
+const shown = new Map();
+
+function stamp(s) {
+  return JSON.stringify([s.fen, s.turn, s.flying, s.event, (s.glyphs || []).map(g => [g.id, g.file, g.rank, g.x, g.y])]);
+}
 
 function upload(state) {
   run.upload(Float32Array.from(state.psi_re), Float32Array.from(state.psi_im));
+}
+
+function take(next) {
+  const prev = new Map((state.glyphs || []).map(g => [g.id, shown.get(g.id) || g]));
+  state = next;
+  upload(state);
+  for (const g of state.glyphs) {
+    const was = prev.get(g.id);
+    shown.set(g.id, {x: was ? was.x : g.x, y: was ? was.y : g.y});
+  }
+  if (selected && !ownPiece(selected)) selected = null;
+  $('tip').classList.remove('err');
+}
+
+function tipFrom(ev) {
+  if (!ev) return 'Drag a piece, or click a piece and then a square';
+  const bits = [];
+  if (ev.intended) bits.push(ev.intended);
+  if (ev.outcome || ev.kind) bits.push(ev.outcome || ev.kind);
+  if (ev.found) bits.push('found ' + ev.found);
+  else if (ev.attacker_found) bits.push('found ' + ev.attacker_found);
+  return bits.join(' · ') || 'Drag a piece, or click a piece and then a square';
+}
+
+function say(text, err = false) {
+  $('tip').textContent = text;
+  $('tip').classList.toggle('err', err);
+}
+
+function pieceOn(sq) {
+  return (state.glyphs || []).find(g => g.file === sq.file && g.rank === sq.rank) || null;
+}
+
+function ownPiece(sq) {
+  const g = pieceOn(sq);
+  return g && g.color === state.turn ? g : null;
+}
+
+function legalFrom(name) {
+  return (state.legal || []).filter(m => m.startsWith(name));
+}
+
+function uciFor(from, to) {
+  const opts = legalFrom(from).filter(m => m.slice(2, 4) === to);
+  return opts.find(m => m.endsWith('q')) || opts[0] || null;
+}
+
+function squareBox(file, rank) {
+  const p = toScreen(file - 4, rank - 4), q = toScreen(file - 3, rank - 3);
+  return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])];
+}
+
+async function play(uci) {
+  if (!uci) {
+    say('That square is not a legal target', true);
+    return;
+  }
+  try {
+    busy = true;
+    take(await api('/api/move', {uci}));
+    selected = null;
+    say(tipFrom(state.event));
+  } catch (err) {
+    say(String(err.message || err), true);
+  } finally {
+    busy = false;
+  }
 }
 
 function fit() {
@@ -57,30 +129,49 @@ function squareAtClient(clientX, clientY) {
 }
 
 hud.addEventListener('pointerdown', e => {
-  drag = {x: e.clientX, y: e.clientY, moved: false, yaw: view.yaw, pitch: view.pitch};
+  const sq = squareAtClient(e.clientX, e.clientY);
+  const piece = sq && ownPiece(sq);
+  drag = {x: e.clientX, y: e.clientY, moved: false, yaw: view.yaw, pitch: view.pitch,
+          kind: piece ? 'piece' : 'orbit', from: piece ? sq : null};
+  if (piece) selected = sq;
   hud.setPointerCapture(e.pointerId);
 });
 hud.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (Math.hypot(dx, dy) > 4) drag.moved = true;
-  if (drag.moved) { view.yaw = drag.yaw + dx * .006; view.pitch = drag.pitch + dy * .006; }
+  if (drag.kind === 'orbit' && drag.moved) {
+    view.yaw = drag.yaw + dx * .006;
+    view.pitch = drag.pitch + dy * .006;
+  }
+  if (drag.kind === 'piece') { drag.cx = e.clientX; drag.cy = e.clientY; }
 });
 hud.addEventListener('pointerup', async e => {
   if (!drag) return;
-  const moved = drag.moved; drag = null;
-  if (moved) return;
+  const gesture = drag; drag = null;
   const sq = squareAtClient(e.clientX, e.clientY);
-  if (!sq) return;
-  if (!selected) { selected = sq; return; }
-  const uci = selected.name + sq.name;
-  selected = null;
-  try {
-    state = await api('/api/move', {uci});
-    upload(state);
-  } catch (err) {
-    $('tip').textContent = String(err.message || err);
+  if (gesture.kind === 'piece') {
+    if (gesture.moved && sq && sq.name !== gesture.from.name) {
+      await play(uciFor(gesture.from.name, sq.name));
+      return;
+    }
+    selected = gesture.from;
+    return;
   }
+  if (gesture.moved) return;
+  if (!sq) { selected = null; return; }
+  const piece = pieceOn(sq);
+  if (!selected) {
+    if (piece && piece.color !== state.turn) {
+      say(`${state.turn} to move`, true);
+      return;
+    }
+    if (piece) selected = sq;
+    return;
+  }
+  if (sq.name === selected.name) { selected = null; return; }
+  if (piece && piece.color === state.turn) { selected = sq; return; }
+  await play(uciFor(selected.name, sq.name));
 });
 hud.addEventListener('wheel', e => {
   e.preventDefault();
@@ -90,12 +181,14 @@ hud.addEventListener('wheel', e => {
 addEventListener('keydown', async e => {
   if (e.key === 'm' || e.key === ' ') {
     e.preventDefault();
-    state = await api('/api/measure', {});
-    upload(state);
+    busy = true;
+    try { take(await api('/api/measure', {})); }
+    finally { busy = false; }
   }
   if (e.key === 'e') {
-    state = await api('/api/engine', {});
-    upload(state);
+    busy = true;
+    try { take(await api('/api/engine', {})); }
+    finally { busy = false; }
   }
 });
 
@@ -116,16 +209,26 @@ function overlay() {
     ink.beginPath(); ink.moveTo(...a); ink.lineTo(...b); ink.stroke();
   }
   if (selected) {
-    const p = toScreen(selected.file - 4, selected.rank - 3);
-    const q = toScreen(selected.file - 3, selected.rank - 4);
+    ink.fillStyle = '#ffd16655';
+    ink.fillRect(...squareBox(selected.file, selected.rank));
     ink.strokeStyle = '#ffd166'; ink.lineWidth = 2;
-    ink.strokeRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1]));
+    ink.strokeRect(...squareBox(selected.file, selected.rank));
+    ink.fillStyle = '#7dcea055';
+    for (const to of new Set(legalFrom(selected.name).map(m => m.slice(2, 4)))) {
+      const file = to.charCodeAt(0) - 97, rank = Number(to[1]) - 1;
+      ink.fillRect(...squareBox(file, rank));
+    }
   }
   const scale = Math.max(16, 0.55 * Math.hypot(...toScreen(1, 0).map((v, i) => v - toScreen(0, 0)[i])));
   for (const g of state.glyphs) {
+    const pose = shown.get(g.id) || {x: g.x, y: g.y};
+    pose.x += (g.x - pose.x) * 0.18;
+    pose.y += (g.y - pose.y) * 0.18;
+    shown.set(g.id, pose);
     const lobes = g.lobes.length ? g.lobes : [{x: g.x, y: g.y, p: g.norm}];
+    const dx = pose.x - g.x, dy = pose.y - g.y;
     for (const lobe of lobes) {
-      const at = toScreen(lobe.x, lobe.y);
+      const at = toScreen(lobe.x + dx, lobe.y + dy);
       ink.globalAlpha = Math.max(.25, Math.min(1, lobe.p * 1.4));
       ink.font = `${scale}px "DejaVu Sans", "Noto Sans Symbols", serif`;
       ink.textAlign = 'center'; ink.textBaseline = 'middle';
@@ -136,16 +239,39 @@ function overlay() {
       ink.globalAlpha = 1;
     }
   }
+  if (drag && drag.kind === 'piece' && drag.moved && drag.from) {
+    const g = ownPiece(drag.from);
+    if (g) {
+      ink.globalAlpha = 0.9;
+      ink.font = `${scale}px "DejaVu Sans", "Noto Sans Symbols", serif`;
+      ink.textAlign = 'center'; ink.textBaseline = 'middle';
+      ink.lineWidth = 3; ink.strokeStyle = '#000';
+      ink.strokeText(g.glyph, drag.cx, drag.cy);
+      ink.fillStyle = g.color === 'white' ? '#f4f7fb' : '#9ec4ff';
+      ink.fillText(g.glyph, drag.cx, drag.cy);
+      ink.globalAlpha = 1;
+    }
+  }
   const ev = state.event;
   $('side').textContent = `${state.turn} to move` + (state.check ? ' · check' : '') + (state.over ? ` · ${state.result}` : '');
-  if (ev) $('tip').textContent = ev.outcome || ev.kind || 'Click a piece, then a square';
+  if (ev && !$('tip').classList.contains('err')) say(tipFrom(ev));
 }
 
-upload(state);
+take(state);
 function frame() {
   requestAnimationFrame(frame);
   fit();
   overlay();
 }
 requestAnimationFrame(frame);
-window.quantumChess = {get state() { return state; }, api, view, run};
+async function poll() {
+  if (busy) return;
+  try {
+    const next = await api('/api/state');
+    if (stamp(next) !== stamp(state)) take(next);
+  } catch (err) {
+    say(String(err.message || err), true);
+  }
+}
+setInterval(poll, 400);
+window.quantumChess = {get state() { return state; }, api, view, run, poll};

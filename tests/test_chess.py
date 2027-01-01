@@ -10,6 +10,9 @@ sys.path[:0] = [ROOT]
 
 import lattice
 import owave
+import chess
+
+from qchess.geometry import algebraic, square_center
 from qchess.quantum import QuantumBoard, interference_demo
 from qchess.rng import SeededRNG
 
@@ -141,3 +144,178 @@ def test_interference_demo_norm():
     field, frames = interference_demo(1)
     assert abs(field.prob() + field.absorbed - 1) < 1e-8
     assert len(frames) == 8
+
+
+def _measure_found(board, exc, intended, file, rank):
+    """Measure with the Born draw pinned to one square."""
+    board.rng.choice = lambda weights: file * 8 + rank
+    return board.measure_and_commit(exc, intended=intended)
+
+
+def test_two_square_push_peaks_on_the_target():
+    board = QuantumBoard(seed=1)
+    exc = board.at_square(4, 1, chess.WHITE)
+    dist = board.kick_toward(exc, 4, 3)
+    V = board.potential(mover=exc)
+    tx, ty = square_center(4, 3)
+    V = V - 6.0 * np.exp(-((board.grid.X - tx) ** 2 + (board.grid.Y - ty) ** 2) / (2 * 0.45 ** 2))
+    board.evolve_mover(exc, V, board.flight_steps(dist))
+    probs = board.square_probs(exc)
+    target = probs[4, 3]
+    overshoot = probs[4, 4]
+    peak = max((probs[f, r], algebraic(f, r)) for f in range(8) for r in range(8))
+    assert peak[1] == "e4", (peak, target, overshoot)
+    assert target > overshoot, (target, overshoot)
+
+
+def test_origin_landing_passes_the_turn_and_reports_held():
+    board = QuantumBoard(seed=1)
+    board.classical.set_fen("rnbqkbnr/ppppppp1/8/4P2p/8/6P1/PPPP1P1P/RNBQKBNR b KQkq - 0 2")
+    board._spawn_from_classical()
+    fen_before = board.classical.board_fen()
+    exc = board.at_square(0, 6, chess.BLACK)
+    event = _measure_found(board, exc, chess.Move.from_uci("a7a6"), 0, 6)
+    assert event["found"] == "a7"
+    assert event["outcome"] == "held"
+    assert event["intended"] == "a7a6"
+    assert board.classical.board_fen() == fen_before
+    assert board.classical.turn == chess.WHITE
+    assert board.classical.fullmove_number == 3
+
+
+def test_blocked_landing_returns_the_piece_and_passes_the_turn():
+    board = QuantumBoard(seed=1)
+    board.classical.set_fen("rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+    board._spawn_from_classical()
+    fen_before = board.classical.board_fen()
+    exc = board.at_square(3, 6, chess.BLACK)
+    event = _measure_found(board, exc, chess.Move.from_uci("d7d5"), 4, 4)
+    assert event["found"] == "e5"
+    assert event["outcome"] == "blocked"
+    assert event["intended"] == "d7d5"
+    assert board.classical.board_fen() == fen_before
+    assert board.classical.piece_at(chess.D7) == chess.Piece(chess.PAWN, chess.BLACK)
+    assert board.classical.turn == chess.WHITE
+    assert board.classical.fullmove_number == 2
+
+
+def test_friendly_block_and_absorbed_also_pass_the_turn():
+    blocked = QuantumBoard(seed=1)
+    exc = blocked.at_square(4, 1, chess.WHITE)
+    event = _measure_found(blocked, exc, chess.Move.from_uci("e2e4"), 3, 1)
+    assert event["outcome"] == "friendly-block"
+    assert event["found"] == "d2"
+    assert blocked.classical.turn == chess.BLACK
+    assert blocked.classical.piece_at(chess.E2) == chess.Piece(chess.PAWN, chess.WHITE)
+
+    absorbed = QuantumBoard(seed=1)
+    exc = absorbed.at_square(4, 1, chess.WHITE)
+    exc.field.psi *= 0
+    exc.field.absorbed = 1.0
+    event = absorbed.measure_and_commit(exc, intended=chess.Move.from_uci("e2e4"))
+    assert event["outcome"] == "absorbed"
+    assert absorbed.classical.turn == chess.BLACK
+    assert absorbed.classical.piece_at(chess.E2) == chess.Piece(chess.PAWN, chess.WHITE)
+
+
+def test_legal_intent_always_changes_the_turn():
+    for seed in range(12):
+        board = QuantumBoard(seed=seed)
+        board.classical.set_fen("rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+        board._spawn_from_classical()
+        event = board.play_intended(chess.Move.from_uci("d7d5"))
+        assert event["intended"] == "d7d5"
+        assert "found" in event and "outcome" in event
+        assert board.classical.turn == chess.WHITE, (seed, event, board.classical.fen())
+
+
+def test_viewer_polls_state_after_load():
+    src = open(os.path.join(ROOT, "qchess", "viewer", "game.mjs")).read()
+    assert "setInterval" in src
+    assert src.count("/api/state") >= 2
+
+
+def test_viewer_html_and_js_are_not_cached():
+    import threading
+    import urllib.request
+    from qchess.match import Match
+    from qchess.server import serve
+
+    match = Match(seed=1)
+    httpd = serve(match, port=8768)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for path in ("/", "/index.html", "/game.mjs", "/cloud.mjs", "/view.mjs", "/solver.mjs"):
+            with urllib.request.urlopen(f"http://127.0.0.1:8768{path}", timeout=10) as r:
+                cache = r.headers.get("Cache-Control", "")
+                assert "no-cache" in cache, (path, cache)
+    finally:
+        httpd.shutdown()
+        match.close()
+
+
+def test_viewer_drags_a_piece_of_the_side_to_move():
+    src = open(os.path.join(ROOT, "qchess", "viewer", "game.mjs")).read()
+    assert "kind: piece ? 'piece' : 'orbit'" in src
+    assert "uciFor(gesture.from.name, sq.name)" in src
+    assert "legalFrom(selected.name)" in src
+    assert "to move" in src
+
+
+def test_off_target_landing_keeps_a_consistent_board_and_fen():
+    board = QuantumBoard(seed=1)
+    board.classical.push_uci("e2e4")
+    board._spawn_from_classical()
+    exc = board.at_square(3, 6, chess.BLACK)
+    event = _measure_found(board, exc, chess.Move.from_uci("d7d6"), 4, 5)
+    assert event["found"] == "e6"
+    assert event["outcome"] == "scattered"
+    assert board.classical.piece_at(chess.E6) == chess.Piece(chess.PAWN, chess.BLACK)
+    assert board.classical.piece_at(chess.D7) is None
+    assert board.classical.piece_at(chess.D6) is None
+    assert board.classical.is_valid()
+    fen = board.classical.fen()
+    assert chess.Board(fen).board_fen() == board.classical.board_fen()
+    glyphs = {(g["file"], g["rank"]) for g in board.snapshot()["glyphs"]}
+    classical = {(chess.square_file(sq), chess.square_rank(sq)) for sq in board.classical.piece_map()}
+    assert glyphs == classical
+    live = {(e.file, e.rank) for e in board.living()}
+    assert live == classical
+    assert len(live) == len(board.living())
+
+
+def test_measurement_zeros_occupied_squares_except_legal_captures():
+    board = QuantumBoard(seed=1)
+    board.classical.push_uci("e2e4")
+    board._spawn_from_classical()
+    mover = board.at_square(3, 6, chess.BLACK)
+    probs = board.square_probs(mover)
+    weights = board.measurement_weights(mover, probs, mover.field.absorbed, chess.Move.from_uci("d7d5"))
+    # e4 holds White's pawn; d7xe4 is not a legal capture.
+    assert weights[4 * 8 + 3] == 0
+    # c7 holds a friendly pawn.
+    assert weights[2 * 8 + 6] == 0
+    # d5 is empty, so its Born weight stays.
+    assert weights[3 * 8 + 4] == probs[3, 4]
+    assert weights[64] == mover.field.absorbed
+
+    capture = QuantumBoard(seed=1)
+    capture.classical.set_fen("rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2")
+    capture._spawn_from_classical()
+    pawn = capture.at_square(3, 4, chess.BLACK)
+    probs = capture.square_probs(pawn)
+    weights = capture.measurement_weights(pawn, probs, pawn.field.absorbed, chess.Move.from_uci("d5e4"))
+    assert weights[4 * 8 + 3] == probs[4, 3]
+
+
+def test_played_position_never_puts_two_pieces_on_one_square():
+    board = QuantumBoard(seed=2)
+    for uci in ("e2e4", "d7d5", "g1f3", "b8c6"):
+        move = chess.Move.from_uci(uci)
+        if not board.classical.is_legal(move):
+            move = next(iter(board.classical.legal_moves))
+        board.play_intended(move)
+        squares = [(e.file, e.rank) for e in board.living()]
+        assert len(squares) == len(set(squares)), squares
+        assert board.classical.is_valid()

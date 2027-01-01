@@ -1,0 +1,5 @@
+absorbed original 40-seed scan: 0 absorbed for e2e4,d7d5,e7e6,d7d6,h7h6
+original seed=1 d7d5: found=e5 outcome=blocked lost=1.374e-06 fen unchanged
+original forced absorbed: outcome=absorbed turn_changed=False
+original d7d6 found e6: 2/40 seeds, outcome=scattered, fen valid, d7e6 illegal
+current forced d7d6->e6: scattered, fen rnbqkbnr/ppp1pppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2

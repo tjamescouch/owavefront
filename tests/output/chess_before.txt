@@ -1,0 +1,107 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /agent/repos/owavefront
+collected 14 items
+
+tests/test_chess.py ........FFFFFF
+
+=================================== FAILURES ===================================
+___________________ test_two_square_push_peaks_on_the_target ___________________
+
+    def test_two_square_push_peaks_on_the_target():
+        board = QuantumBoard(seed=1)
+        exc = board.at_square(4, 1, chess.WHITE)
+        dist = board.kick_toward(exc, 4, 3)
+        V = board.potential(mover=exc)
+        tx, ty = square_center(4, 3)
+        V = V - 6.0 * np.exp(-((board.grid.X - tx) ** 2 + (board.grid.Y - ty) ** 2) / (2 * 0.45 ** 2))
+        board.evolve_mover(exc, V, board.flight_steps(dist))
+        probs = board.square_probs(exc)
+        target = probs[4, 3]
+        overshoot = probs[4, 4]
+        peak = max((probs[f, r], algebraic(f, r)) for f in range(8) for r in range(8))
+>       assert peak[1] == "e4", (peak, target, overshoot)
+E       AssertionError: ((np.float64(0.2984854353607435), 'e5'), np.float64(0.21920339090831306), np.float64(0.2984854353607435))
+E       assert 'e5' == 'e4'
+E         
+E         - e4
+E         + e5
+
+tests/test_chess.py:167: AssertionError
+_____________ test_origin_landing_passes_the_turn_and_reports_held _____________
+
+    def test_origin_landing_passes_the_turn_and_reports_held():
+        board = QuantumBoard(seed=1)
+        board.classical.set_fen("rnbqkbnr/ppppppp1/8/4P2p/8/6P1/PPPP1P1P/RNBQKBNR b KQkq - 0 2")
+        board._spawn_from_classical()
+        fen_before = board.classical.board_fen()
+        exc = board.at_square(0, 6, chess.BLACK)
+        event = _measure_found(board, exc, chess.Move.from_uci("a7a6"), 0, 6)
+        assert event["found"] == "a7"
+>       assert event["outcome"] == "held"
+E       AssertionError: assert 'scattered' == 'held'
+E         
+E         - held
+E         + scattered
+
+tests/test_chess.py:179: AssertionError
+__________ test_blocked_landing_returns_the_piece_and_passes_the_turn __________
+
+    def test_blocked_landing_returns_the_piece_and_passes_the_turn():
+        board = QuantumBoard(seed=1)
+        board.classical.set_fen("rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+        board._spawn_from_classical()
+        fen_before = board.classical.board_fen()
+        exc = board.at_square(3, 6, chess.BLACK)
+        event = _measure_found(board, exc, chess.Move.from_uci("d7d5"), 4, 4)
+        assert event["found"] == "e5"
+        assert event["outcome"] == "blocked"
+>       assert event["intended"] == "d7d5"
+               ^^^^^^^^^^^^^^^^^
+E       KeyError: 'intended'
+
+tests/test_chess.py:195: KeyError
+_____________ test_friendly_block_and_absorbed_also_pass_the_turn ______________
+
+    def test_friendly_block_and_absorbed_also_pass_the_turn():
+        blocked = QuantumBoard(seed=1)
+        exc = blocked.at_square(4, 1, chess.WHITE)
+        event = _measure_found(blocked, exc, chess.Move.from_uci("e2e4"), 3, 1)
+        assert event["outcome"] == "friendly-block"
+        assert event["found"] == "d2"
+>       assert blocked.classical.turn == chess.BLACK
+E       AssertionError: assert True == False
+E        +  where True = Board('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1').turn
+E        +    where Board('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1') = <qchess.quantum.QuantumBoard object at 0x7f5aa4a86750>.classical
+E        +  and   False = chess.BLACK
+
+tests/test_chess.py:208: AssertionError
+__________________ test_legal_intent_always_changes_the_turn ___________________
+
+    def test_legal_intent_always_changes_the_turn():
+        for seed in range(12):
+            board = QuantumBoard(seed=seed)
+            board.classical.set_fen("rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+            board._spawn_from_classical()
+            event = board.play_intended(chess.Move.from_uci("d7d5"))
+>           assert event["intended"] == "d7d5"
+                   ^^^^^^^^^^^^^^^^^
+E           KeyError: 'intended'
+
+tests/test_chess.py:227: KeyError
+______________________ test_viewer_polls_state_after_load ______________________
+
+    def test_viewer_polls_state_after_load():
+        src = open(os.path.join(ROOT, "qchess", "viewer", "game.mjs")).read()
+>       assert "setInterval" in src
+E       AssertionError: assert 'setInterval' in '// Quantum chess. The wave is drawn by viewer/view.mjs, the same point-cloud\n// renderer as the live page. Glyphs ar...overlay();\n}\nrequestAnimationFrame(frame);\nwindow.quantumChess = {get state() { return state; }, api, view, run};\n'
+
+tests/test_chess.py:234: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_chess.py::test_two_square_push_peaks_on_the_target - Assert...
+FAILED tests/test_chess.py::test_origin_landing_passes_the_turn_and_reports_held
+FAILED tests/test_chess.py::test_blocked_landing_returns_the_piece_and_passes_the_turn
+FAILED tests/test_chess.py::test_friendly_block_and_absorbed_also_pass_the_turn
+FAILED tests/test_chess.py::test_legal_intent_always_changes_the_turn - KeyEr...
+FAILED tests/test_chess.py::test_viewer_polls_state_after_load - AssertionErr...
+========================= 6 failed, 8 passed in 18.90s =========================

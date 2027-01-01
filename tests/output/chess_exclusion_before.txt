@@ -1,0 +1,26 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /agent/repos/owavefront
+collecting ... collected 2 items
+
+tests/test_chess.py::test_measurement_zeros_occupied_squares_except_legal_captures FAILED [ 50%]
+tests/test_chess.py::test_played_position_never_puts_two_pieces_on_one_square PASSED [100%]
+
+=================================== FAILURES ===================================
+________ test_measurement_zeros_occupied_squares_except_legal_captures _________
+
+    def test_measurement_zeros_occupied_squares_except_legal_captures():
+        board = QuantumBoard(seed=1)
+        board.classical.push_uci("e2e4")
+        board._spawn_from_classical()
+        mover = board.at_square(3, 6, chess.BLACK)
+        probs = board.square_probs(mover)
+>       weights = board.measurement_weights(mover, probs, mover.field.absorbed, chess.Move.from_uci("d7d5"))
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'QuantumBoard' object has no attribute 'measurement_weights'
+
+tests/test_chess.py:266: AttributeError
+=========================== short test summary info ============================
+FAILED tests/test_chess.py::test_measurement_zeros_occupied_squares_except_legal_captures
+========================= 1 failed, 1 passed in 1.14s ==========================
