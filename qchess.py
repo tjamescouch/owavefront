@@ -6,6 +6,7 @@
                      --black Tao --black-engine stockfish@2000 --film
     python qchess.py --labels life
     python qchess.py --demo interference
+    python qchess.py --clock 10+5
 """
 from __future__ import annotations
 
@@ -52,6 +53,7 @@ def main():
     ap.add_argument("--film", action="store_true")
     ap.add_argument("--demo", choices=["interference", "match", "exhibition"])
     ap.add_argument("--plies", type=int, default=12)
+    ap.add_argument("--clock", default=None, help="time control minutes+increment, e.g. 10+5; omitted: no clock")
     a = ap.parse_args()
 
     white = player_spec(a.white, a.white if a.white not in ("human",) and not str(a.white).startswith("stockfish") else None, a.white_engine or (a.white if str(a.white).startswith("stockfish") else None))
@@ -68,16 +70,21 @@ def main():
         print(json.dumps(paths, indent=2))
         return
 
-    match = Match(white=white, black=black, seed=a.seed, labels=a.labels)
+    match = Match(white=white, black=black, seed=a.seed, labels=a.labels, clock=a.clock)
     httpd = serve(match, port=a.port)
     url = f"http://127.0.0.1:{a.port}/"
     print(url, "(ctrl-C to stop)", flush=True)
     print(f"White: {match.white.name} ({match.white.kind})  Black: {match.black.name} ({match.black.kind})", flush=True)
+    if match.clock:
+        print(f"Clock: {a.clock}", flush=True)
     if not a.no_open:
         webbrowser.open(url)
     try:
         httpd.serve_forever()
     finally:
+        httpd.shutdown()
+        if getattr(httpd, "live", None):
+            httpd.live.stop()
         match.close()
 
 

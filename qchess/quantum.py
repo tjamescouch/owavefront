@@ -23,6 +23,7 @@ import chess
 import numpy as np
 
 import lattice
+from qchess.braket import piece_ket, square_phases
 from qchess.geometry import (
     DT, ETA, LX, LY, NX, NY, PACKET, WD, algebraic, square_center, square_masks,
 )
@@ -89,6 +90,7 @@ class QuantumBoard:
         self.history = []
         self.last_event = None
         self.flying = None
+        self.on_evolve = None
         self._spawn_from_classical()
 
     def _spawn_from_classical(self):
@@ -186,8 +188,11 @@ class QuantumBoard:
         return max(20, int(round(t / DT)))
 
     def evolve_mover(self, exc, V, steps):
-        for _ in range(steps):
+        hook = self.on_evolve
+        for i in range(steps):
             exc.field.step(V)
+            if hook is not None:
+                hook(i + 1, steps)
         return exc.field.prob(), exc.field.absorbed
 
     def split_move(self, move_a, move_b):
@@ -442,6 +447,7 @@ class QuantumBoard:
 
     def snapshot(self):
         glyphs = []
+        kets = []
         for e in self.living():
             probs = self.square_probs(e)
             lobes = []
@@ -451,6 +457,7 @@ class QuantumBoard:
                         x, y = square_center(f, r)
                         lobes.append({"file": f, "rank": r, "p": float(probs[f, r]), "x": x, "y": y})
             x, y = e.field.expectation()
+            ket = piece_ket(probs, square_phases(e.field.density(), e.field.phase(), self.masks))
             glyphs.append({
                 "id": e.pid,
                 "glyph": e.glyph(),
@@ -461,7 +468,10 @@ class QuantumBoard:
                 "norm": e.field.prob(),
                 "lobes": lobes,
                 "partner": e.partner,
+                "ket": ket,
             })
+            kets.append({"id": e.pid, "glyph": e.glyph(), "color": "white" if e.color == chess.WHITE else "black",
+                         "collapsed": ket["collapsed"], "terms": ket["terms"]})
         dens = np.zeros((NX, NY))
         phase = np.zeros((NX, NY))
         best = np.zeros((NX, NY))
@@ -489,6 +499,7 @@ class QuantumBoard:
             "turn": "white" if self.classical.turn == chess.WHITE else "black",
             "legal": [m.uci() for m in self.classical.legal_moves],
             "glyphs": glyphs,
+            "kets": kets,
             "links": links,
             "event": self.last_event,
             "flying": self.flying,

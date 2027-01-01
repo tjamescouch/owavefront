@@ -97,4 +97,6 @@ def render_demo(kind="exhibition", seed=1, labels="standard", white=None, black=
         return paths
     finally:
         httpd.shutdown()
+        if getattr(httpd, "live", None):
+            httpd.live.stop()
         match.close()

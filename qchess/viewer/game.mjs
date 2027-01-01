@@ -3,6 +3,8 @@
 import {openDevice} from './solver.mjs';
 import {createView} from './view.mjs';
 import {openCloudRun} from './cloud.mjs';
+import {liveClock, paintClocks} from './clock.mjs';
+import {formatKets} from './ket.mjs';
 
 const $ = id => document.getElementById(id);
 const stop = why => { $('stop').textContent = why; $('stop').hidden = false; };
@@ -22,29 +24,38 @@ async function api(path, body) {
 
 let state = await api('/api/state');
 const meta = {nx: state.nx, ny: state.ny, Lx: state.Lx, Ly: state.Ly};
-const run = openCloudRun(device, meta);
-const view = createView(device, $('field'), {live: false, points: 400000, capacity: 800000, brightness: 1});
+let wave = state, busy = false, clockAt = performance.now();
+const run = openCloudRun(device, meta, {
+  fetchWave: () => api('/api/wave'),
+  onWave: next => {
+    wave = {...state, glyphs: next.glyphs || wave.glyphs, kets: next.kets || wave.kets,
+            psi_re: next.psi_re, psi_im: next.psi_im, links: next.links || wave.links};
+  },
+});
+const view = createView(device, $('field'), {live: true, points: 400000, capacity: 800000, brightness: 1});
 view.show(run);
 view.zoom = 0.48;   // the chess box is 16 wide; stock's camera is set for a 32-wide box
 const hud = $('hud'), ink = hud.getContext('2d');
-let selected = null, drag = null, busy = false;
-const shown = new Map();
+let selected = null, drag = null;
+const poses = new Map();
 
 function stamp(s) {
   return JSON.stringify([s.fen, s.turn, s.flying, s.event, (s.glyphs || []).map(g => [g.id, g.file, g.rank, g.x, g.y])]);
 }
 
-function upload(state) {
-  run.upload(Float32Array.from(state.psi_re), Float32Array.from(state.psi_im));
+function upload(next) {
+  run.upload(Float32Array.from(next.psi_re), Float32Array.from(next.psi_im));
 }
 
 function take(next) {
-  const prev = new Map((state.glyphs || []).map(g => [g.id, shown.get(g.id) || g]));
+  const prev = new Map((state.glyphs || []).map(g => [g.id, poses.get(g.id) || g]));
   state = next;
-  upload(state);
+  clockAt = performance.now();
+  wave = next;
+  upload(next);
   for (const g of state.glyphs) {
     const was = prev.get(g.id);
-    shown.set(g.id, {x: was ? was.x : g.x, y: was ? was.y : g.y});
+    poses.set(g.id, {x: was ? was.x : g.x, y: was ? was.y : g.y});
   }
   if (selected && !ownPiece(selected)) selected = null;
   $('tip').classList.remove('err');
@@ -179,6 +190,7 @@ hud.addEventListener('wheel', e => {
 }, {passive: false});
 
 addEventListener('keydown', async e => {
+  if (busy) return;
   if (e.key === 'm' || e.key === ' ') {
     e.preventDefault();
     busy = true;
@@ -193,6 +205,7 @@ addEventListener('keydown', async e => {
 });
 
 function overlay() {
+  const viewState = wave;
   const ratio = Math.min(devicePixelRatio, 2), W = hud.clientWidth, H = hud.clientHeight;
   ink.setTransform(ratio, 0, 0, ratio, 0, 0); ink.clearRect(0, 0, W, H);
   ink.strokeStyle = '#ffffff22'; ink.lineWidth = 1;
@@ -202,7 +215,7 @@ function overlay() {
     const c = toScreen(-4, -4 + i), d = toScreen(4, -4 + i);
     ink.beginPath(); ink.moveTo(...c); ink.lineTo(...d); ink.stroke();
   }
-  for (const L of state.links || []) {
+  for (const L of viewState.links || []) {
     const a = toScreen(L.ax, L.ay), b = toScreen(L.bx, L.by);
     ink.strokeStyle = `rgba(255, 209, 102, ${0.25 + 0.7 * (L.brightness || 0.5)})`;
     ink.lineWidth = 2;
@@ -220,11 +233,11 @@ function overlay() {
     }
   }
   const scale = Math.max(16, 0.55 * Math.hypot(...toScreen(1, 0).map((v, i) => v - toScreen(0, 0)[i])));
-  for (const g of state.glyphs) {
-    const pose = shown.get(g.id) || {x: g.x, y: g.y};
+  for (const g of viewState.glyphs || []) {
+    const pose = poses.get(g.id) || {x: g.x, y: g.y};
     pose.x += (g.x - pose.x) * 0.18;
     pose.y += (g.y - pose.y) * 0.18;
-    shown.set(g.id, pose);
+    poses.set(g.id, pose);
     const lobes = g.lobes.length ? g.lobes : [{x: g.x, y: g.y, p: g.norm}];
     const dx = pose.x - g.x, dy = pose.y - g.y;
     for (const lobe of lobes) {
@@ -255,6 +268,8 @@ function overlay() {
   const ev = state.event;
   $('side').textContent = `${state.turn} to move` + (state.check ? ' · check' : '') + (state.over ? ` · ${state.result}` : '');
   if (ev && !$('tip').classList.contains('err')) say(tipFrom(ev));
+  paintClocks($('clocks'), liveClock(state.clock, clockAt));
+  $('kets').textContent = formatKets(viewState.kets).join('\n');
 }
 
 take(state);
@@ -274,4 +289,4 @@ async function poll() {
   }
 }
 setInterval(poll, 400);
-window.quantumChess = {get state() { return state; }, api, view, run, poll};
+window.quantumChess = {get state() { return state; }, get wave() { return wave; }, api, take, view, run, poll};
