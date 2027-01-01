@@ -27,7 +27,11 @@ const view = createView(device, $('field'), {live: false, points: 400000, capaci
 view.show(run);
 view.zoom = 0.48;   // the chess box is 16 wide; stock's camera is set for a 32-wide box
 const hud = $('hud'), ink = hud.getContext('2d');
-let selected = null, drag = null;
+let selected = null, drag = null, busy = false;
+
+function stamp(s) {
+  return JSON.stringify([s.fen, s.turn, s.flying, s.event, (s.glyphs || []).map(g => [g.id, g.file, g.rank])]);
+}
 
 function upload(state) {
   run.upload(Float32Array.from(state.psi_re), Float32Array.from(state.psi_im));
@@ -76,10 +80,13 @@ hud.addEventListener('pointerup', async e => {
   const uci = selected.name + sq.name;
   selected = null;
   try {
+    busy = true;
     state = await api('/api/move', {uci});
     upload(state);
   } catch (err) {
     $('tip').textContent = String(err.message || err);
+  } finally {
+    busy = false;
   }
 });
 hud.addEventListener('wheel', e => {
@@ -90,12 +97,22 @@ hud.addEventListener('wheel', e => {
 addEventListener('keydown', async e => {
   if (e.key === 'm' || e.key === ' ') {
     e.preventDefault();
-    state = await api('/api/measure', {});
-    upload(state);
+    busy = true;
+    try {
+      state = await api('/api/measure', {});
+      upload(state);
+    } finally {
+      busy = false;
+    }
   }
   if (e.key === 'e') {
-    state = await api('/api/engine', {});
-    upload(state);
+    busy = true;
+    try {
+      state = await api('/api/engine', {});
+      upload(state);
+    } finally {
+      busy = false;
+    }
   }
 });
 
@@ -148,4 +165,17 @@ function frame() {
   overlay();
 }
 requestAnimationFrame(frame);
-window.quantumChess = {get state() { return state; }, api, view, run};
+async function poll() {
+  if (busy) return;
+  try {
+    const next = await api('/api/state');
+    if (stamp(next) !== stamp(state)) {
+      state = next;
+      upload(state);
+    }
+  } catch (err) {
+    $('tip').textContent = String(err.message || err);
+  }
+}
+setInterval(poll, 400);
+window.quantumChess = {get state() { return state; }, api, view, run, poll};
