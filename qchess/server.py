@@ -135,4 +135,11 @@ def serve(match, host="127.0.0.1", port=8766):
 
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.live = live
+    halt = httpd.shutdown
+
+    def shutdown():
+        live.stop()
+        halt()
+
+    httpd.shutdown = shutdown
     return httpd
