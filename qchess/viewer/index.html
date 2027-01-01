@@ -14,10 +14,19 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #stop{position:fixed;inset:0;margin:0;display:grid;place-content:center;padding:24px;background:#030405;color:#cdd6e0;font:17px/1.5 system-ui,sans-serif;text-align:center}
 #stop[hidden]{display:none}
 #side{position:fixed;top:12px;right:12px;color:#cdd6e0;font:13px/1.4 system-ui,sans-serif;text-align:right;pointer-events:none;max-width:280px}
+#clocks{position:fixed;top:12px;left:12px;display:flex;flex-direction:column;gap:6px;pointer-events:none;font:20px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:#a9b4c0}
+#clocks[hidden]{display:none}
+#clocks span{padding:4px 8px;border:1px solid #ffffff22;background:#0008;min-width:4.6em;text-align:center}
+#clocks span[data-running="1"]{color:#f4f7fb;border-color:#9ec4ff66}
+#clocks span[data-low="1"]{color:#ffd166}
+#clocks span[data-flag="1"]{color:#ff8a80}
+#kets{position:fixed;left:12px;bottom:48px;margin:0;max-width:min(720px,70vw);color:#cdd6e0;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none;white-space:pre-wrap;text-shadow:0 0 8px #000,0 1px 2px #000}
 </style>
 <canvas id="field" aria-hidden="true"></canvas>
 <canvas id="hud" tabindex="0" role="application" aria-label="Quantum chess. Drag a piece of the side to move, or click a piece and then a square. The wave decides where it is found."></canvas>
-<p id="foot"><span id="tip">Drag a piece, or click a piece and then a square</span></p>
+<div id="clocks" hidden><span data-side="black"></span><span data-side="white"></span></div>
+<p id="kets"></p>
+<p id="foot"><span id="tip">White to move · drag a piece, or click a piece and then a square</span></p>
 <p id="side"></p>
 <p id="stop" role="alert" hidden></p>
 <script type="module" src="game.mjs"></script>

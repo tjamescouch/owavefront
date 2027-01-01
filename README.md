@@ -127,14 +127,22 @@ tone map. Glyphs are a thin overlay on top of that cloud.
 .venv/bin/python qchess.py --white 'von Neumann' --white-engine stockfish@2000 \
     --black Tao --black-engine stockfish@2000      # engine vs engine
 .venv/bin/python qchess.py --labels life           # life-board names
+.venv/bin/python qchess.py --clock 10+5            # 10 minutes plus 5 seconds a ply
 .venv/bin/python qchess.py --film                  # exhibition film
-.venv/bin/pytest -s tests/test_chess.py
+.venv/bin/pytest -s tests/test_chess.py tests/test_clock.py tests/test_braket.py tests/test_chess_api.py
 ```
 
 The page needs WebGPU. Click a piece, then a square. Stockfish, when used,
 only picks the intended classical move; the lattice decides where the packet
 is found. `von Neumann` and `Tao` are labels on Stockfish at Elo 2000, not
 those people playing.
+
+The viewer keeps the stock live loop: `createView(..., {live: true})` asks
+the run to advance every frame, and the chess run pulls the next field from
+`/api/wave`. Resting packets keep stepping on the server so the cloud
+breathes; a move publishes each flight frame into that same stream. Clocks
+(`--clock 10+5`) and Dirac kets for split pieces are drawn on top of that
+picture.
 
 ### How the physics works
 

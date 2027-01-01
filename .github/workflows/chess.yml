@@ -22,4 +22,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt
-      - run: python -m pytest -s tests/test_chess.py
+      - run: python -m pytest -s tests/test_chess.py tests/test_clock.py tests/test_braket.py tests/test_chess_api.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install --no-fund --no-audit playwright-core
+      - run: node --test tests/hit.test.mjs tests/chess_click.mjs

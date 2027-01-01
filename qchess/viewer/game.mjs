@@ -3,6 +3,9 @@
 import {openDevice} from './solver.mjs';
 import {createView} from './view.mjs';
 import {openCloudRun} from './cloud.mjs';
+import {liveClock, paintClocks} from './clock.mjs';
+import {formatKets} from './ket.mjs';
+import {boardSquareAt, hitTest, squareAt} from './hit.mjs';
 
 const $ = id => document.getElementById(id);
 const stop = why => { $('stop').textContent = why; $('stop').hidden = false; };
@@ -22,42 +25,57 @@ async function api(path, body) {
 
 let state = await api('/api/state');
 const meta = {nx: state.nx, ny: state.ny, Lx: state.Lx, Ly: state.Ly};
-const run = openCloudRun(device, meta);
-const view = createView(device, $('field'), {live: false, points: 400000, capacity: 800000, brightness: 1});
+let wave = state, busy = false, clockAt = performance.now();
+const run = openCloudRun(device, meta, {
+  fetchWave: () => api('/api/wave'),
+  onWave: next => {
+    wave = {...state, glyphs: next.glyphs || wave.glyphs, kets: next.kets || wave.kets,
+            psi_re: next.psi_re, psi_im: next.psi_im, links: next.links || wave.links};
+  },
+});
+const view = createView(device, $('field'), {live: true, points: 400000, capacity: 800000, brightness: 1});
 view.show(run);
 view.zoom = 0.48;   // the chess box is 16 wide; stock's camera is set for a 32-wide box
 const hud = $('hud'), ink = hud.getContext('2d');
-let selected = null, drag = null, busy = false;
-const shown = new Map();
+let selected = null, drag = null;
+const poses = new Map();
 
 function stamp(s) {
   return JSON.stringify([s.fen, s.turn, s.flying, s.event, (s.glyphs || []).map(g => [g.id, g.file, g.rank, g.x, g.y])]);
 }
 
-function upload(state) {
-  run.upload(Float32Array.from(state.psi_re), Float32Array.from(state.psi_im));
+function upload(next) {
+  run.upload(Float32Array.from(next.psi_re), Float32Array.from(next.psi_im));
 }
 
 function take(next) {
-  const prev = new Map((state.glyphs || []).map(g => [g.id, shown.get(g.id) || g]));
+  const prev = new Map((state.glyphs || []).map(g => [g.id, poses.get(g.id) || g]));
   state = next;
-  upload(state);
+  clockAt = performance.now();
+  wave = next;
+  upload(next);
   for (const g of state.glyphs) {
     const was = prev.get(g.id);
-    shown.set(g.id, {x: was ? was.x : g.x, y: was ? was.y : g.y});
+    poses.set(g.id, {x: was ? was.x : g.x, y: was ? was.y : g.y});
   }
   if (selected && !ownPiece(selected)) selected = null;
   $('tip').classList.remove('err');
 }
 
+function turnLabel() {
+  const side = state.turn === 'white' ? 'White' : 'Black';
+  return `${side} to move`;
+}
+
 function tipFrom(ev) {
-  if (!ev) return 'Drag a piece, or click a piece and then a square';
-  const bits = [];
+  const turn = turnLabel();
+  if (!ev) return `${turn} · drag a piece, or click a piece and then a square`;
+  const bits = [turn];
   if (ev.intended) bits.push(ev.intended);
   if (ev.outcome || ev.kind) bits.push(ev.outcome || ev.kind);
   if (ev.found) bits.push('found ' + ev.found);
   else if (ev.attacker_found) bits.push('found ' + ev.attacker_found);
-  return bits.join(' · ') || 'Drag a piece, or click a piece and then a square';
+  return bits.join(' · ');
 }
 
 function say(text, err = false) {
@@ -117,19 +135,35 @@ function toScreen(x, y, z = 0) {
   return view.project(x, y, z, hud.clientWidth, hud.clientHeight);
 }
 
+function glyphRadius() {
+  const scale = Math.max(16, 0.55 * Math.hypot(...toScreen(1, 0).map((v, i) => v - toScreen(0, 0)[i])));
+  return Math.max(18, scale * 0.7);
+}
+
+function pick(clientX, clientY) {
+  return hitTest(clientX, clientY, {
+    project: (x, y) => toScreen(x, y),
+    glyphs: (wave && wave.glyphs) || state.glyphs,
+    poses,
+    radius: glyphRadius(),
+  });
+}
+
 function squareAtClient(clientX, clientY) {
-  // Invert by sampling the board plane: nearest square centre in screen space.
-  let best = null, dist = 1e9;
-  for (let file = 0; file < 8; file++) for (let rank = 0; rank < 8; rank++) {
-    const [sx, sy] = toScreen(file + 0.5 - 4, rank + 0.5 - 4);
-    const d = (sx - clientX) ** 2 + (sy - clientY) ** 2;
-    if (d < dist) { dist = d; best = {file, rank, name: 'abcdefgh'[file] + (rank + 1)}; }
-  }
-  return dist < 80 ** 2 ? best : null;
+  const hit = pick(clientX, clientY);
+  return hit ? squareAt(hit.file, hit.rank) : null;
+}
+
+function targetSquare(clientX, clientY) {
+  // A selected piece moves to the square under the pointer. A neighbour's spill
+  // glyph on that square must not steal the destination.
+  return boardSquareAt(clientX, clientY, (x, y) => toScreen(x, y)) || squareAtClient(clientX, clientY);
 }
 
 hud.addEventListener('pointerdown', e => {
-  const sq = squareAtClient(e.clientX, e.clientY);
+  // After a piece is selected, the next press is aimed at a square. A spill
+  // glyph drawn on that square must not turn the press into a new selection.
+  const sq = selected ? targetSquare(e.clientX, e.clientY) : squareAtClient(e.clientX, e.clientY);
   const piece = sq && ownPiece(sq);
   drag = {x: e.clientX, y: e.clientY, moved: false, yaw: view.yaw, pitch: view.pitch,
           kind: piece ? 'piece' : 'orbit', from: piece ? sq : null};
@@ -140,7 +174,7 @@ hud.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (Math.hypot(dx, dy) > 4) drag.moved = true;
-  if (drag.kind === 'orbit' && drag.moved) {
+  if (drag.kind === 'orbit' && drag.moved && !selected) {
     view.yaw = drag.yaw + dx * .006;
     view.pitch = drag.pitch + dy * .006;
   }
@@ -149,7 +183,7 @@ hud.addEventListener('pointermove', e => {
 hud.addEventListener('pointerup', async e => {
   if (!drag) return;
   const gesture = drag; drag = null;
-  const sq = squareAtClient(e.clientX, e.clientY);
+  const sq = selected || gesture.kind === 'piece' ? targetSquare(e.clientX, e.clientY) : squareAtClient(e.clientX, e.clientY);
   if (gesture.kind === 'piece') {
     if (gesture.moved && sq && sq.name !== gesture.from.name) {
       await play(uciFor(gesture.from.name, sq.name));
@@ -158,12 +192,15 @@ hud.addEventListener('pointerup', async e => {
     selected = gesture.from;
     return;
   }
-  if (gesture.moved) return;
+  // A click often jitters more than 4 px. Once a piece is selected, that jitter
+  // is still a click on the target square. Empty-space orbit stays available
+  // when nothing is selected.
+  if (gesture.moved && !selected) return;
   if (!sq) { selected = null; return; }
   const piece = pieceOn(sq);
   if (!selected) {
     if (piece && piece.color !== state.turn) {
-      say(`${state.turn} to move`, true);
+      say(`${turnLabel()}`, true);
       return;
     }
     if (piece) selected = sq;
@@ -179,6 +216,7 @@ hud.addEventListener('wheel', e => {
 }, {passive: false});
 
 addEventListener('keydown', async e => {
+  if (busy) return;
   if (e.key === 'm' || e.key === ' ') {
     e.preventDefault();
     busy = true;
@@ -193,6 +231,7 @@ addEventListener('keydown', async e => {
 });
 
 function overlay() {
+  const viewState = wave;
   const ratio = Math.min(devicePixelRatio, 2), W = hud.clientWidth, H = hud.clientHeight;
   ink.setTransform(ratio, 0, 0, ratio, 0, 0); ink.clearRect(0, 0, W, H);
   ink.strokeStyle = '#ffffff22'; ink.lineWidth = 1;
@@ -202,7 +241,7 @@ function overlay() {
     const c = toScreen(-4, -4 + i), d = toScreen(4, -4 + i);
     ink.beginPath(); ink.moveTo(...c); ink.lineTo(...d); ink.stroke();
   }
-  for (const L of state.links || []) {
+  for (const L of viewState.links || []) {
     const a = toScreen(L.ax, L.ay), b = toScreen(L.bx, L.by);
     ink.strokeStyle = `rgba(255, 209, 102, ${0.25 + 0.7 * (L.brightness || 0.5)})`;
     ink.lineWidth = 2;
@@ -220,11 +259,11 @@ function overlay() {
     }
   }
   const scale = Math.max(16, 0.55 * Math.hypot(...toScreen(1, 0).map((v, i) => v - toScreen(0, 0)[i])));
-  for (const g of state.glyphs) {
-    const pose = shown.get(g.id) || {x: g.x, y: g.y};
+  for (const g of viewState.glyphs || []) {
+    const pose = poses.get(g.id) || {x: g.x, y: g.y};
     pose.x += (g.x - pose.x) * 0.18;
     pose.y += (g.y - pose.y) * 0.18;
-    shown.set(g.id, pose);
+    poses.set(g.id, pose);
     const lobes = g.lobes.length ? g.lobes : [{x: g.x, y: g.y, p: g.norm}];
     const dx = pose.x - g.x, dy = pose.y - g.y;
     for (const lobe of lobes) {
@@ -253,8 +292,10 @@ function overlay() {
     }
   }
   const ev = state.event;
-  $('side').textContent = `${state.turn} to move` + (state.check ? ' · check' : '') + (state.over ? ` · ${state.result}` : '');
-  if (ev && !$('tip').classList.contains('err')) say(tipFrom(ev));
+  $('side').textContent = turnLabel() + (state.check ? ' · check' : '') + (state.over ? ` · ${state.result}` : '');
+  if (!$('tip').classList.contains('err')) say(tipFrom(ev));
+  paintClocks($('clocks'), liveClock(state.clock, clockAt));
+  $('kets').textContent = formatKets(viewState.kets).join('\n');
 }
 
 take(state);
@@ -274,4 +315,4 @@ async function poll() {
   }
 }
 setInterval(poll, 400);
-window.quantumChess = {get state() { return state; }, api, view, run, poll};
+window.quantumChess = {get state() { return state; }, get wave() { return wave; }, get selected() { return selected; }, api, take, view, run, poll};
