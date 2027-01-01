@@ -297,10 +297,30 @@ class QuantumBoard:
         self.history.append(event)
         return event
 
+    def measurement_weights(self, exc, probs, lost, intended=None):
+        """Born weights with occupied squares removed, except legal captures.
+
+        Flight still uses the soft barriers in potential(). Exclusion is a
+        board rule at measurement: one piece per square, not Pauli
+        antisymmetry. Same-colour pawns stay distinguishable packets.
+        """
+        weights = np.append(np.asarray(probs, dtype=float).ravel(), lost)
+        origin = chess.square(exc.file, exc.rank)
+        for other in self.living():
+            if other.pid == exc.pid:
+                continue
+            idx = other.file * 8 + other.rank
+            if other.color != exc.color:
+                cap = chess.Move(origin, chess.square(other.file, other.rank))
+                if self.classical.is_legal(cap) and self.classical.is_capture(cap):
+                    continue
+            weights[idx] = 0.0
+        return weights
+
     def measure_and_commit(self, exc, intended=None):
         probs = self.square_probs(exc)
         lost = exc.field.absorbed
-        weights = np.append(probs.ravel(), lost)
+        weights = self.measurement_weights(exc, probs, lost, intended)
         idx = self.rng.choice(weights)
         event = {"kind": "measure", "lost": lost, "probs": probs.tolist(),
                  "intended": intended.uci() if intended is not None else None}

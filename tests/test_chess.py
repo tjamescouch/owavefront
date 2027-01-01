@@ -235,6 +235,14 @@ def test_viewer_polls_state_after_load():
     assert src.count("/api/state") >= 2
 
 
+def test_viewer_drags_a_piece_of_the_side_to_move():
+    src = open(os.path.join(ROOT, "qchess", "viewer", "game.mjs")).read()
+    assert "kind: piece ? 'piece' : 'orbit'" in src
+    assert "uciFor(gesture.from.name, sq.name)" in src
+    assert "legalFrom(selected.name)" in src
+    assert "to move" in src
+
+
 def test_off_target_landing_keeps_a_consistent_board_and_fen():
     board = QuantumBoard(seed=1)
     board.classical.push_uci("e2e4")
@@ -256,9 +264,38 @@ def test_off_target_landing_keeps_a_consistent_board_and_fen():
     assert live == classical
     assert len(live) == len(board.living())
 
-def test_viewer_drags_a_piece_of_the_side_to_move():
-    src = open(os.path.join(ROOT, "qchess", "viewer", "game.mjs")).read()
-    assert "kind: piece ? 'piece' : 'orbit'" in src
-    assert "uciFor(gesture.from.name, sq.name)" in src
-    assert "legalFrom(selected.name)" in src
-    assert "to move" in src
+
+def test_measurement_zeros_occupied_squares_except_legal_captures():
+    board = QuantumBoard(seed=1)
+    board.classical.push_uci("e2e4")
+    board._spawn_from_classical()
+    mover = board.at_square(3, 6, chess.BLACK)
+    probs = board.square_probs(mover)
+    weights = board.measurement_weights(mover, probs, mover.field.absorbed, chess.Move.from_uci("d7d5"))
+    # e4 holds White's pawn; d7xe4 is not a legal capture.
+    assert weights[4 * 8 + 3] == 0
+    # c7 holds a friendly pawn.
+    assert weights[2 * 8 + 6] == 0
+    # d5 is empty, so its Born weight stays.
+    assert weights[3 * 8 + 4] == probs[3, 4]
+    assert weights[64] == mover.field.absorbed
+
+    capture = QuantumBoard(seed=1)
+    capture.classical.set_fen("rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2")
+    capture._spawn_from_classical()
+    pawn = capture.at_square(3, 4, chess.BLACK)
+    probs = capture.square_probs(pawn)
+    weights = capture.measurement_weights(pawn, probs, pawn.field.absorbed, chess.Move.from_uci("d5e4"))
+    assert weights[4 * 8 + 3] == probs[4, 3]
+
+
+def test_played_position_never_puts_two_pieces_on_one_square():
+    board = QuantumBoard(seed=2)
+    for uci in ("e2e4", "d7d5", "g1f3", "b8c6"):
+        move = chess.Move.from_uci(uci)
+        if not board.classical.is_legal(move):
+            move = next(iter(board.classical.legal_moves))
+        board.play_intended(move)
+        squares = [(e.file, e.rank) for e in board.living()]
+        assert len(squares) == len(set(squares)), squares
+        assert board.classical.is_valid()
