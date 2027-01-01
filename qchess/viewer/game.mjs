@@ -1,0 +1,151 @@
+// Quantum chess. The wave is drawn by viewer/view.mjs, the same point-cloud
+// renderer as the live page. Glyphs are a thin overlay on a second canvas.
+import {openDevice} from './solver.mjs';
+import {createView} from './view.mjs';
+import {openCloudRun} from './cloud.mjs';
+
+const $ = id => document.getElementById(id);
+const stop = why => { $('stop').textContent = why; $('stop').hidden = false; };
+
+const device = await openDevice().catch(() => null);
+if (!device) {
+  stop('Quantum chess needs WebGPU, which this browser does not have or has turned off.');
+  await new Promise(() => {});
+}
+
+async function api(path, body) {
+  const opt = body ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {};
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+let state = await api('/api/state');
+const meta = {nx: state.nx, ny: state.ny, Lx: state.Lx, Ly: state.Ly};
+const run = openCloudRun(device, meta);
+const view = createView(device, $('field'), {live: false, points: 400000, capacity: 800000, brightness: 1});
+view.show(run);
+view.zoom = 0.48;   // the chess box is 16 wide; stock's camera is set for a 32-wide box
+const hud = $('hud'), ink = hud.getContext('2d');
+let selected = null, drag = null;
+
+function upload(state) {
+  run.upload(Float32Array.from(state.psi_re), Float32Array.from(state.psi_im));
+}
+
+function fit() {
+  const ratio = Math.min(devicePixelRatio, 2);
+  for (const c of [hud, $('field')]) {
+    const [cw, ch] = [c.clientWidth, c.clientHeight].map(v => Math.round(v * ratio));
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  }
+}
+
+function toScreen(x, y, z = 0) {
+  return view.project(x, y, z, hud.clientWidth, hud.clientHeight);
+}
+
+function squareAtClient(clientX, clientY) {
+  // Invert by sampling the board plane: nearest square centre in screen space.
+  let best = null, dist = 1e9;
+  for (let file = 0; file < 8; file++) for (let rank = 0; rank < 8; rank++) {
+    const [sx, sy] = toScreen(file + 0.5 - 4, rank + 0.5 - 4);
+    const d = (sx - clientX) ** 2 + (sy - clientY) ** 2;
+    if (d < dist) { dist = d; best = {file, rank, name: 'abcdefgh'[file] + (rank + 1)}; }
+  }
+  return dist < 80 ** 2 ? best : null;
+}
+
+hud.addEventListener('pointerdown', e => {
+  drag = {x: e.clientX, y: e.clientY, moved: false, yaw: view.yaw, pitch: view.pitch};
+  hud.setPointerCapture(e.pointerId);
+});
+hud.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.hypot(dx, dy) > 4) drag.moved = true;
+  if (drag.moved) { view.yaw = drag.yaw + dx * .006; view.pitch = drag.pitch + dy * .006; }
+});
+hud.addEventListener('pointerup', async e => {
+  if (!drag) return;
+  const moved = drag.moved; drag = null;
+  if (moved) return;
+  const sq = squareAtClient(e.clientX, e.clientY);
+  if (!sq) return;
+  if (!selected) { selected = sq; return; }
+  const uci = selected.name + sq.name;
+  selected = null;
+  try {
+    state = await api('/api/move', {uci});
+    upload(state);
+  } catch (err) {
+    $('tip').textContent = String(err.message || err);
+  }
+});
+hud.addEventListener('wheel', e => {
+  e.preventDefault();
+  view.zoom = view.zoom * Math.exp(Math.max(-200, Math.min(200, e.deltaY)) * .0015);
+}, {passive: false});
+
+addEventListener('keydown', async e => {
+  if (e.key === 'm' || e.key === ' ') {
+    e.preventDefault();
+    state = await api('/api/measure', {});
+    upload(state);
+  }
+  if (e.key === 'e') {
+    state = await api('/api/engine', {});
+    upload(state);
+  }
+});
+
+function overlay() {
+  const ratio = Math.min(devicePixelRatio, 2), W = hud.clientWidth, H = hud.clientHeight;
+  ink.setTransform(ratio, 0, 0, ratio, 0, 0); ink.clearRect(0, 0, W, H);
+  ink.strokeStyle = '#ffffff22'; ink.lineWidth = 1;
+  for (let i = 0; i <= 8; i++) {
+    const a = toScreen(-4 + i, -4), b = toScreen(-4 + i, 4);
+    ink.beginPath(); ink.moveTo(...a); ink.lineTo(...b); ink.stroke();
+    const c = toScreen(-4, -4 + i), d = toScreen(4, -4 + i);
+    ink.beginPath(); ink.moveTo(...c); ink.lineTo(...d); ink.stroke();
+  }
+  for (const L of state.links || []) {
+    const a = toScreen(L.ax, L.ay), b = toScreen(L.bx, L.by);
+    ink.strokeStyle = `rgba(255, 209, 102, ${0.25 + 0.7 * (L.brightness || 0.5)})`;
+    ink.lineWidth = 2;
+    ink.beginPath(); ink.moveTo(...a); ink.lineTo(...b); ink.stroke();
+  }
+  if (selected) {
+    const p = toScreen(selected.file - 4, selected.rank - 3);
+    const q = toScreen(selected.file - 3, selected.rank - 4);
+    ink.strokeStyle = '#ffd166'; ink.lineWidth = 2;
+    ink.strokeRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1]));
+  }
+  const scale = Math.max(16, 0.55 * Math.hypot(...toScreen(1, 0).map((v, i) => v - toScreen(0, 0)[i])));
+  for (const g of state.glyphs) {
+    const lobes = g.lobes.length ? g.lobes : [{x: g.x, y: g.y, p: g.norm}];
+    for (const lobe of lobes) {
+      const at = toScreen(lobe.x, lobe.y);
+      ink.globalAlpha = Math.max(.25, Math.min(1, lobe.p * 1.4));
+      ink.font = `${scale}px "DejaVu Sans", "Noto Sans Symbols", serif`;
+      ink.textAlign = 'center'; ink.textBaseline = 'middle';
+      ink.lineWidth = 3; ink.strokeStyle = '#000';
+      ink.strokeText(g.glyph, at[0], at[1]);
+      ink.fillStyle = g.color === 'white' ? '#f4f7fb' : '#9ec4ff';
+      ink.fillText(g.glyph, at[0], at[1]);
+      ink.globalAlpha = 1;
+    }
+  }
+  const ev = state.event;
+  $('side').textContent = `${state.turn} to move` + (state.check ? ' · check' : '') + (state.over ? ` · ${state.result}` : '');
+  if (ev) $('tip').textContent = ev.outcome || ev.kind || 'Click a piece, then a square';
+}
+
+upload(state);
+function frame() {
+  requestAnimationFrame(frame);
+  fit();
+  overlay();
+}
+requestAnimationFrame(frame);
+window.quantumChess = {get state() { return state; }, api, view, run};

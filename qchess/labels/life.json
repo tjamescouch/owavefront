@@ -1,0 +1,31 @@
+{
+  "name": "life",
+  "white": {
+    "K": "Neo job",
+    "Q": "Quant skills/audits",
+    "R": "Mac Studio & Alienware",
+    "B": "ofinance & ocompute",
+    "N": "Cloud agents & Claude app",
+    "P": "Pawn"
+  },
+  "black": {
+    "K": "Burnout",
+    "Q": "Uber Eats",
+    "R": "Subscriptions & Unknown savings",
+    "B": "Family cash",
+    "N": "Knight",
+    "P": "Pawn"
+  },
+  "white_pawns": [
+    "Bank link",
+    "Gmail",
+    "Cut AI subs",
+    "Factor",
+    "Runway $20k",
+    "Merge 10 PRs",
+    "Hair Trigger baseline",
+    "Mom direct-pay"
+  ],
+  "black_pawns": ["Pawn", "Pawn", "Pawn", "Pawn", "Pawn", "Pawn", "Pawn", "Pawn"],
+  "black_rooks": ["Subscriptions", "Unknown savings"]
+}
