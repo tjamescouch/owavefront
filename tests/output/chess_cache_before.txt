@@ -1,0 +1,33 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
+cachedir: .pytest_cache
+rootdir: /agent/repos/owavefront
+collecting ... collected 1 item
+
+tests/test_chess.py::test_viewer_html_and_js_are_not_cached FAILED       [100%]
+
+=================================== FAILURES ===================================
+____________________ test_viewer_html_and_js_are_not_cached ____________________
+
+    def test_viewer_html_and_js_are_not_cached():
+        import threading
+        import urllib.request
+        from qchess.match import Match
+        from qchess.server import serve
+    
+        match = Match(seed=1)
+        httpd = serve(match, port=8768)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for path in ("/", "/index.html", "/game.mjs", "/cloud.mjs", "/view.mjs", "/solver.mjs"):
+                with urllib.request.urlopen(f"http://127.0.0.1:8768{path}", timeout=10) as r:
+                    cache = r.headers.get("Cache-Control", "")
+>                   assert "no-cache" in cache, (path, cache)
+E                   AssertionError: ('/', '')
+E                   assert 'no-cache' in ''
+
+tests/test_chess.py:252: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_chess.py::test_viewer_html_and_js_are_not_cached - Assertio...
+============================== 1 failed in 0.93s ===============================

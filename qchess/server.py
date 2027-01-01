@@ -34,6 +34,12 @@ def serve(match, host="127.0.0.1", port=8766):
         def log_message(self, *a):
             pass
 
+        def end_headers(self):
+            path = urlparse(self.path).path
+            if path in ("/", "/index.html") or path.endswith((".html", ".mjs", ".js")):
+                self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
         def _json(self, obj, code=200):
             body = json.dumps(obj).encode()
             self.send_response(code)

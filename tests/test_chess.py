@@ -235,6 +235,26 @@ def test_viewer_polls_state_after_load():
     assert src.count("/api/state") >= 2
 
 
+def test_viewer_html_and_js_are_not_cached():
+    import threading
+    import urllib.request
+    from qchess.match import Match
+    from qchess.server import serve
+
+    match = Match(seed=1)
+    httpd = serve(match, port=8768)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for path in ("/", "/index.html", "/game.mjs", "/cloud.mjs", "/view.mjs", "/solver.mjs"):
+            with urllib.request.urlopen(f"http://127.0.0.1:8768{path}", timeout=10) as r:
+                cache = r.headers.get("Cache-Control", "")
+                assert "no-cache" in cache, (path, cache)
+    finally:
+        httpd.shutdown()
+        match.close()
+
+
 def test_viewer_drags_a_piece_of_the_side_to_move():
     src = open(os.path.join(ROOT, "qchess", "viewer", "game.mjs")).read()
     assert "kind: piece ? 'piece' : 'orbit'" in src
